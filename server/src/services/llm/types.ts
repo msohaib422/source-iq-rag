@@ -21,11 +21,25 @@ export interface LlmProviderInfo {
   detail?: string;
 }
 
+/** Provider-reported token usage (never estimated here). */
+export interface LlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface LlmCompletionResult {
+  text: string;
+  usage: LlmUsage | null;
+}
+
 export interface LlmProvider {
   readonly name: string;
   readonly model: string;
   info(): LlmProviderInfo;
   complete(request: LlmCompletionRequest): Promise<string>;
+  /** Same as complete(), additionally reporting provider usage when available. */
+  completeDetailed?(request: LlmCompletionRequest): Promise<LlmCompletionResult>;
   stream(request: LlmCompletionRequest): AsyncGenerator<string, void, unknown>;
 }
 

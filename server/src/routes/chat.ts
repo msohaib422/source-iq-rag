@@ -79,7 +79,11 @@ chatRouter.post(
       await recordUnansweredQuery(req.ctx.store, kbId, input.question);
     }
 
-    await recordEvaluation(req.ctx.store, kbId, input.question, { ...result, meta }, 'online');
+    await recordEvaluation(req.ctx.store, kbId, input.question, { ...result, meta }, {
+      mode: 'online',
+      documentIds: input.documentIds ?? [],
+      provider,
+    });
 
     const { meta: _m, ...response } = result;
     res.json(response);
@@ -148,7 +152,10 @@ chatRouter.post(
       }
 
       if (!controller.signal.aborted) {
-        await recordEvaluation(req.ctx.store, kbId, input.question, { ...result, meta }, 'online');
+        await recordEvaluation(req.ctx.store, kbId, input.question, { ...result, meta }, {
+          mode: 'online',
+          documentIds: input.documentIds ?? [],
+        });
       }
     } catch (err) {
       send('error', {

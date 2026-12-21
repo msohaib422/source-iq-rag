@@ -35,6 +35,8 @@ export const chatRequestSchema = z.object({
 export const reindexSchema = z.object({
   // Re-embed existing chunk text with the current model.
   reembed: z.boolean().default(true),
+  /** Re-extract, re-chunk and re-embed from the stored file (keeps the document id). */
+  reprocess: z.boolean().default(false),
 });
 
 // ---- website ingestion (Firecrawl) ----

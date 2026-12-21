@@ -15,6 +15,7 @@ import type {
   DocumentRecord,
   EvaluationRecord,
   EvaluationStats,
+  LexicalSearchParams,
   QueryRecord,
   QueryRecordStatus,
   ScoredChunk,
@@ -36,6 +37,7 @@ import type {
   Store,
 } from './store.js';
 import { cosineSimilarity } from '../services/embeddings.js';
+import { tokenize } from '../services/textStructure.js';
 
 interface Collections {
   users: Map<string, UserRecord>;
@@ -233,6 +235,7 @@ export class MemoryStore implements Store {
         charStart: c.charStart,
         charEnd: c.charEnd,
         edited: false,
+        ...(c.contentKind !== undefined ? { contentKind: c.contentKind } : {}),
         ...(c.sourceType !== undefined ? { sourceType: c.sourceType } : {}),
         ...(c.pageUrl !== undefined ? { pageUrl: c.pageUrl } : {}),
         ...(c.pageTitle !== undefined ? { pageTitle: c.pageTitle } : {}),
@@ -337,6 +340,55 @@ export class MemoryStore implements Store {
     return params.minScore === undefined ? limited : limited.filter((s) => s.score >= params.minScore!);
   }
 
+  /**
+   * In-memory BM25 - the lexical half of hybrid retrieval under the MemoryStore
+   * (the Mongo driver uses the `$text` index instead). Statistics are computed
+   * over the scoped collection so results match a document-scoped query.
+   */
+  async lexicalSearch(params: LexicalSearchParams): Promise<ScoredChunk[]> {
+    const scope = this.indexByUser.get(params.userId) ?? new Set<string>();
+    const allowedDocs = params.documentIds?.length ? new Set(params.documentIds) : null;
+    const chunks: ChunkRecord[] = [];
+    for (const chunkId of scope) {
+      const chunk = this.db.chunks.get(chunkId);
+      if (!chunk) continue;
+      if (allowedDocs && !allowedDocs.has(chunk.documentId)) continue;
+      chunks.push(chunk);
+    }
+    if (!chunks.length) return [];
+
+    const qTerms = [...new Set(tokenize(params.query))];
+    if (!qTerms.length) return [];
+
+    const k1 = 1.5;
+    const b = 0.75;
+    const docs = chunks.map((c) => tokenize(c.text));
+    const avgLen = docs.reduce((sum, d) => sum + d.length, 0) / (docs.length || 1);
+    const df = new Map<string, number>();
+    for (const terms of docs) for (const t of new Set(terms)) df.set(t, (df.get(t) ?? 0) + 1);
+    const N = docs.length;
+
+    const scored: ScoredChunk[] = chunks.map((chunk, i) => {
+      const terms = docs[i] ?? [];
+      const tf = new Map<string, number>();
+      for (const t of terms) tf.set(t, (tf.get(t) ?? 0) + 1);
+      let score = 0;
+      for (const q of qTerms) {
+        const f = tf.get(q) ?? 0;
+        if (!f) continue;
+        const n = df.get(q) ?? 0;
+        const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
+        score += (idf * (f * (k1 + 1))) / (f + k1 * (1 - b + (b * terms.length) / (avgLen || 1)));
+      }
+      return { chunk: { ...chunk }, score };
+    });
+
+    return scored
+      .filter((s) => s.score > 0)
+      .sort((a, b2) => b2.score - a.score)
+      .slice(0, params.limit);
+  }
+
   // ---- evaluations ----
 
   async createEvaluation(input: CreateEvaluationInput): Promise<EvaluationRecord> {
@@ -363,6 +415,25 @@ export class MemoryStore implements Store {
       estimatedCost: input.estimatedCost ?? null,
       mode: input.mode ?? 'online',
       benchmarkId: input.benchmarkId ?? null,
+      documentIds: input.documentIds ?? [],
+      expectedAnswer: input.expectedAnswer ?? null,
+      retrievalCandidates: input.retrievalCandidates ?? [],
+      selectedContextChunkIds: input.selectedContextChunkIds ?? [],
+      citationValidation: input.citationValidation ?? null,
+      answerStatus: input.answerStatus ?? null,
+      abstentionReason: input.abstentionReason ?? null,
+      retrievalSufficient: input.retrievalSufficient ?? null,
+      retrievalRecallAtK: input.retrievalRecallAtK ?? null,
+      retrievalPrecisionAtK: input.retrievalPrecisionAtK ?? null,
+      mrr: input.mrr ?? null,
+      ndcgAtK: input.ndcgAtK ?? null,
+      evaluationMethod: input.evaluationMethod ?? null,
+      evaluationVersion: input.evaluationVersion ?? null,
+      judgeModel: input.judgeModel ?? null,
+      promptVersion: input.promptVersion ?? null,
+      tokenUsageSource: input.tokenUsageSource ?? null,
+      providerPromptTokens: input.providerPromptTokens ?? null,
+      providerCompletionTokens: input.providerCompletionTokens ?? null,
       createdAt: new Date(),
     };
     this.db.evaluations.set(record.id, record);
@@ -393,12 +464,14 @@ export class MemoryStore implements Store {
   async evaluationStats(userId?: string): Promise<EvaluationStats> {
     const all = [...this.db.evaluations.values()].filter((e) => (userId ? e.userId === userId : true));
     const total = all.length;
-    const avg = (vals: (number | null)[]) => {
+    const avg = (vals: (number | null | undefined)[]) => {
       const nums = vals.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
       return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
     };
-    const retrievalSuccess = all.filter((e) => e.retrievalQuality === 'CORRECT' || (e.retrievedChunkIds?.length ?? 0) > 0).length;
     const halluc = all.filter((e) => (e.hallucinationFindings?.length ?? 0) > 0).length;
+    const measured = all.filter((e) => e.retrievalSufficient !== null && e.retrievalSufficient !== undefined);
+    const sufficient = measured.filter((e) => e.retrievalSufficient === true).length;
+    const legacySuccess = all.filter((e) => e.retrievalQuality === 'CORRECT' || (e.retrievedChunkIds?.length ?? 0) > 0).length;
     return {
       total,
       avgFaithfulness: avg(all.map((e) => e.faithfulnessScore)),
@@ -406,12 +479,21 @@ export class MemoryStore implements Store {
       avgContextPrecision: avg(all.map((e) => e.contextPrecision)),
       avgContextRecall: avg(all.map((e) => e.contextRecall)),
       avgAnswerCorrectness: avg(all.map((e) => e.answerCorrectness)),
-      retrievalSuccessRate: total ? retrievalSuccess / total : null,
+      // Evidence-based when available; legacy heuristic only for old records.
+      retrievalSuccessRate: measured.length
+        ? sufficient / measured.length
+        : total
+          ? legacySuccess / total
+          : null,
       hallucinationRate: total ? halluc / total : null,
       avgLatencyMs: avg(all.map((e) => e.processingTimeMs)),
       avgRetryCount: avg(all.map((e) => e.retryCount)),
       totalTokens: all.reduce((s, e) => s + (e.tokenUsage ?? 0), 0),
       estimatedCost: all.reduce((s, e) => s + (e.estimatedCost ?? 0), 0) || null,
+      answered: all.filter((e) => e.answerStatus === 'answered' || e.answerStatus === 'partially_supported').length,
+      abstained: all.filter((e) => e.answerStatus === 'abstained').length,
+      retrievalFailed: all.filter((e) => e.answerStatus === 'retrieval_failed').length,
+      avgCitationPrecision: avg(all.map((e) => e.citationValidation?.precision ?? null)),
     };
   }
 

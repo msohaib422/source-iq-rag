@@ -15,6 +15,7 @@ import type {
   DocumentRecord,
   EvaluationRecord,
   EvaluationStats,
+  LexicalSearchParams,
   QueryRecord,
   QueryRecordStatus,
   ScoredChunk,
@@ -36,6 +37,7 @@ import type {
   Store,
 } from './store.js';
 import { serviceUnavailable } from '../utils/errors.js';
+import { toMongoTextQuery } from '../services/textStructure.js';
 
 const objectId = (v: string | mongoose.Types.ObjectId): mongoose.Types.ObjectId =>
   typeof v === 'string' ? new mongoose.Types.ObjectId(v) : v;
@@ -100,6 +102,8 @@ const chunkSchema = new Schema(
     charStart: { type: Number, default: null },
     charEnd: { type: Number, default: null },
     edited: { type: Boolean, default: false },
+    // Structural role: primary provision vs. index/toc/front matter.
+    contentKind: { type: String, enum: ['primary', 'index', 'toc', 'frontmatter', 'other'], default: undefined },
     // Website-ingestion metadata (absent for PDF chunks).
     sourceType: { type: String, enum: ['pdf', 'website'], default: undefined },
     pageUrl: { type: String, default: null },
@@ -109,6 +113,8 @@ const chunkSchema = new Schema(
   { timestamps: true, collection: 'chunks' },
 );
 chunkSchema.index({ documentId: 1, ordinal: 1 });
+// Lexical half of hybrid retrieval. Additive index: existing data is untouched.
+chunkSchema.index({ text: 'text' });
 
 const querySchema = new Schema(
   {
@@ -149,6 +155,26 @@ const evaluationSchema = new Schema(
     estimatedCost: { type: Number, default: null },
     mode: { type: String, enum: ['online', 'offline'], default: 'online' },
     benchmarkId: { type: String, default: null },
+    // ---- audit / integrity fields (all additive and optional) ----
+    documentIds: { type: [String], default: [] },
+    expectedAnswer: { type: String, default: null },
+    retrievalCandidates: { type: [Schema.Types.Mixed], default: [] },
+    selectedContextChunkIds: { type: [String], default: [] },
+    citationValidation: { type: Schema.Types.Mixed, default: null },
+    answerStatus: { type: String, default: null },
+    abstentionReason: { type: String, default: null },
+    retrievalSufficient: { type: Boolean, default: null },
+    retrievalRecallAtK: { type: Number, default: null },
+    retrievalPrecisionAtK: { type: Number, default: null },
+    mrr: { type: Number, default: null },
+    ndcgAtK: { type: Number, default: null },
+    evaluationMethod: { type: String, default: null },
+    evaluationVersion: { type: String, default: null },
+    judgeModel: { type: String, default: null },
+    promptVersion: { type: String, default: null },
+    tokenUsageSource: { type: String, default: null },
+    providerPromptTokens: { type: Number, default: null },
+    providerCompletionTokens: { type: Number, default: null },
   },
   { timestamps: true, collection: 'evaluations' },
 );
@@ -213,6 +239,7 @@ function mapChunk(raw: Doc): ChunkRecord {
     charStart: (raw.charStart as number | null) ?? null,
     charEnd: (raw.charEnd as number | null) ?? null,
     edited: Boolean(raw.edited),
+    ...(raw.contentKind ? { contentKind: raw.contentKind as ChunkRecord['contentKind'] } : {}),
     ...(raw.sourceType === 'pdf' || raw.sourceType === 'website' ? { sourceType: raw.sourceType } : {}),
     pageUrl: (raw.pageUrl as string | null) ?? null,
     pageTitle: (raw.pageTitle as string | null) ?? null,
@@ -259,6 +286,25 @@ function mapEvaluation(raw: Doc): EvaluationRecord {
     estimatedCost: (raw.estimatedCost as number | null) ?? null,
     mode: (raw.mode as 'online' | 'offline') ?? 'online',
     benchmarkId: (raw.benchmarkId as string | null) ?? null,
+    documentIds: (raw.documentIds as string[]) ?? [],
+    expectedAnswer: (raw.expectedAnswer as string | null) ?? null,
+    retrievalCandidates: (raw.retrievalCandidates as EvaluationRecord['retrievalCandidates']) ?? [],
+    selectedContextChunkIds: (raw.selectedContextChunkIds as string[]) ?? [],
+    citationValidation: (raw.citationValidation as EvaluationRecord['citationValidation']) ?? null,
+    answerStatus: (raw.answerStatus as EvaluationRecord['answerStatus']) ?? null,
+    abstentionReason: (raw.abstentionReason as string | null) ?? null,
+    retrievalSufficient: (raw.retrievalSufficient as boolean | null) ?? null,
+    retrievalRecallAtK: (raw.retrievalRecallAtK as number | null) ?? null,
+    retrievalPrecisionAtK: (raw.retrievalPrecisionAtK as number | null) ?? null,
+    mrr: (raw.mrr as number | null) ?? null,
+    ndcgAtK: (raw.ndcgAtK as number | null) ?? null,
+    evaluationMethod: (raw.evaluationMethod as string | null) ?? null,
+    evaluationVersion: (raw.evaluationVersion as string | null) ?? null,
+    judgeModel: (raw.judgeModel as string | null) ?? null,
+    promptVersion: (raw.promptVersion as string | null) ?? null,
+    tokenUsageSource: (raw.tokenUsageSource as EvaluationRecord['tokenUsageSource']) ?? null,
+    providerPromptTokens: (raw.providerPromptTokens as number | null) ?? null,
+    providerCompletionTokens: (raw.providerCompletionTokens as number | null) ?? null,
     createdAt: (raw.createdAt as Date) ?? new Date(),
   };
 }
@@ -531,54 +577,77 @@ export class MongoStore implements Store {
       }
     }
 
-    const stages: PipelineStage[] = [
-      {
-        $vectorSearch: {
-          index: env.VECTOR_INDEX_NAME,
-          path: 'embedding',
-          queryVector: params.queryEmbedding,
-          numCandidates: params.numCandidates,
-          limit: params.limit,
-          // `userId` must be declared as a `filter` path in the Atlas index.
-          filter: { userId: objectId(params.userId) },
-        },
-      },
-    ];
+    const scoped = (params.documentIds?.length ?? 0) > 0;
+    const projection = {
+      documentId: 1,
+      userId: 1,
+      ordinal: 1,
+      text: 1,
+      embedding: 1,
+      page: 1,
+      charStart: 1,
+      charEnd: 1,
+      edited: 1,
+      contentKind: 1,
+      sourceType: 1,
+      pageUrl: 1,
+      pageTitle: 1,
+      websiteUrl: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      score: { $meta: 'vectorSearchScore' },
+    };
 
-    if (params.documentIds?.length) {
-      stages.push({ $match: { documentId: { $in: params.documentIds.map((d) => objectId(d)) } } });
-    }
-    stages.push({
-      $project: {
-        documentId: 1,
-        userId: 1,
-        ordinal: 1,
-        text: 1,
-        embedding: 1,
-        page: 1,
-        charStart: 1,
-        charEnd: 1,
-        edited: 1,
-        sourceType: 1,
-        pageUrl: 1,
-        pageTitle: 1,
-        websiteUrl: 1,
-        createdAt: 1,
-        updatedAt: 1,
-        score: { $meta: 'vectorSearchScore' },
-      },
-    });
+    /**
+     * `pushDown` = document scoping is part of the $vectorSearch filter (the
+     * vector_index_v2 definition declares documentId as a filter field), so the
+     * requested limit is the scoped limit.
+     *
+     * When the deployed index predates the documentId filter field, Atlas
+     * rejects the filter. We then fall back to post-filtering with a bounded
+     * over-fetch - correct, but shallower and slower.
+     */
+    const run = async (pushDown: boolean): Promise<Doc[]> => {
+      const filter: Record<string, unknown> = { userId: objectId(params.userId) };
+      if (scoped && pushDown) filter.documentId = { $in: params.documentIds!.map((d) => objectId(d)) };
+      const searchLimit = pushDown || !scoped ? params.limit : Math.min(500, params.limit * 8);
+      const stages: PipelineStage[] = [
+        {
+          $vectorSearch: {
+            index: env.VECTOR_INDEX_NAME,
+            path: 'embedding',
+            queryVector: params.queryEmbedding,
+            numCandidates: Math.max(params.numCandidates, searchLimit * 10),
+            limit: searchLimit,
+            // `userId` (and documentId on the current index) are declared filter fields.
+            filter,
+          },
+        },
+      ];
+      if (scoped && !pushDown) {
+        stages.push({ $match: { documentId: { $in: params.documentIds!.map((d) => objectId(d)) } } });
+      }
+      stages.push({ $project: projection });
+      return (await this.Chunk.aggregate(stages as unknown as mongoose.PipelineStage[]).exec()) as Doc[];
+    };
 
     let rows: Doc[];
     try {
-      rows = (await this.Chunk.aggregate(stages as unknown as mongoose.PipelineStage[]).exec()) as Doc[];
+      rows = await run(true);
     } catch (err) {
-      throw serviceUnavailable(
-        `Atlas Vector Search failed for index "${env.VECTOR_INDEX_NAME}". ` +
-          `Create it with dimension ${env.EMBEDDING_DIMENSIONS} (path "embedding", similarity "cosine", ` +
-          `filter field "userId") via: npm run atlas:index`,
-        { cause: (err as Error)?.message },
+      if (!scoped) {
+        throw serviceUnavailable(
+          `Atlas Vector Search failed for index "${env.VECTOR_INDEX_NAME}". ` +
+            `Create it with dimension ${env.EMBEDDING_DIMENSIONS} (path "embedding", similarity "cosine", ` +
+            `filter fields "userId" and "documentId") via: npm run atlas:index`,
+          { cause: (err as Error)?.message },
+        );
+      }
+      console.warn(
+        `  ! documentId is not an Atlas filter field on index "${env.VECTOR_INDEX_NAME}"; ` +
+          'falling back to post-filtered vector search. Recreate the index via: npm run atlas:index',
       );
+      rows = await run(false);
     }
 
     if (rows.length === 0) {
@@ -594,6 +663,36 @@ export class MongoStore implements Store {
 
     const scored = rows.map((row) => ({ chunk: mapChunk(row), score: Number(row.score ?? 0) }));
     return params.minScore === undefined ? scored : scored.filter((s) => s.score >= params.minScore!);
+  }
+
+  /**
+   * Lexical half of hybrid retrieval, backed by the MongoDB text index on
+   * `chunks.text`. Scoping (userId + optional documentIds) is applied before
+   * the search, exactly like vector search, so a document-scoped query can
+   * never surface a chunk from an unrelated document.
+   *
+   * Degrades to an empty list (dense-only retrieval) if the index is missing -
+   * never throws, because hybrid retrieval must not take chat down.
+   */
+  async lexicalSearch(params: LexicalSearchParams): Promise<ScoredChunk[]> {
+    if (!mongoose.isValidObjectId(params.userId)) return [];
+    const query = toMongoTextQuery(params.query);
+    if (!query) return [];
+    const filter: Record<string, unknown> = { userId: objectId(params.userId) };
+    if (params.documentIds?.length) {
+      filter.documentId = { $in: params.documentIds.map((d) => objectId(d)) };
+    }
+    try {
+      const docs = (await this.Chunk.find({ ...filter, $text: { $search: query } }, { score: { $meta: 'textScore' } })
+        .sort({ score: { $meta: 'textScore' } })
+        .limit(params.limit)
+        .lean()
+        .exec()) as Doc[];
+      return docs.map((d) => ({ chunk: mapChunk(d), score: Number(d.score ?? 0) }));
+    } catch (err) {
+      console.warn(`  ! lexical search unavailable (dense retrieval continues): ${(err as Error).message}`);
+      return [];
+    }
   }
 
   // ---- evaluations ----
@@ -621,6 +720,25 @@ export class MongoStore implements Store {
       estimatedCost: input.estimatedCost ?? null,
       mode: input.mode ?? 'online',
       benchmarkId: input.benchmarkId ?? null,
+      documentIds: input.documentIds ?? [],
+      expectedAnswer: input.expectedAnswer ?? null,
+      retrievalCandidates: input.retrievalCandidates ?? [],
+      selectedContextChunkIds: input.selectedContextChunkIds ?? [],
+      citationValidation: input.citationValidation ?? null,
+      answerStatus: input.answerStatus ?? null,
+      abstentionReason: input.abstentionReason ?? null,
+      retrievalSufficient: input.retrievalSufficient ?? null,
+      retrievalRecallAtK: input.retrievalRecallAtK ?? null,
+      retrievalPrecisionAtK: input.retrievalPrecisionAtK ?? null,
+      mrr: input.mrr ?? null,
+      ndcgAtK: input.ndcgAtK ?? null,
+      evaluationMethod: input.evaluationMethod ?? null,
+      evaluationVersion: input.evaluationVersion ?? null,
+      judgeModel: input.judgeModel ?? null,
+      promptVersion: input.promptVersion ?? null,
+      tokenUsageSource: input.tokenUsageSource ?? null,
+      providerPromptTokens: input.providerPromptTokens ?? null,
+      providerCompletionTokens: input.providerCompletionTokens ?? null,
     });
     return mapEvaluation(doc as Doc);
   }
@@ -667,12 +785,23 @@ export class MongoStore implements Store {
           correct: { $sum: { $cond: [{ $eq: ['$retrievalQuality', 'CORRECT'] }, 1, 0] } },
           withChunks: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ['$retrievedChunkIds', []] } }, 0] }, 1, 0] } },
           halluc: { $sum: { $cond: [{ $gt: [{ $size: { $ifNull: ['$hallucinationFindings', []] } }, 0] }, 1, 0] } },
+          sufficient: { $sum: { $cond: [{ $eq: ['$retrievalSufficient', true] }, 1, 0] } },
+          sufficientMeasured: {
+            $sum: { $cond: [{ $ne: [{ $ifNull: ['$retrievalSufficient', null] }, null] }, 1, 0] },
+          },
+          answered: {
+            $sum: {
+              $cond: [{ $in: [{ $ifNull: ['$answerStatus', null] }, ['answered', 'partially_supported']] }, 1, 0],
+            },
+          },
+          abstained: { $sum: { $cond: [{ $eq: ['$answerStatus', 'abstained'] }, 1, 0] } },
+          retrievalFailed: { $sum: { $cond: [{ $eq: ['$answerStatus', 'retrieval_failed'] }, 1, 0] } },
+          citPrec: { $avg: '$citationValidation.precision' },
         },
       },
     ]);
     const r = agg[0] ?? {};
     const total = r.total ?? 0;
-    const retrievalSuccess = (r.correct ?? 0) + (r.withChunks ?? 0) - (r.correct ?? 0); // fallback
     return {
       total,
       avgFaithfulness: r.faith ?? null,
@@ -680,12 +809,23 @@ export class MongoStore implements Store {
       avgContextPrecision: r.cp ?? null,
       avgContextRecall: r.cr ?? null,
       avgAnswerCorrectness: r.ac ?? null,
-      retrievalSuccessRate: total ? (r.correct ? r.correct / total : (r.withChunks ?? 0) / total) : null,
+      // Prefer the evidence-based flag when any record carries it; fall back to
+      // the legacy heuristic for pre-existing history so old data still shows.
+      retrievalSuccessRate:
+        (r.sufficientMeasured ?? 0) > 0
+          ? (r.sufficient ?? 0) / r.sufficientMeasured
+          : total
+            ? (r.correct ?? 0) / total
+            : null,
       hallucinationRate: total ? (r.halluc ?? 0) / total : null,
       avgLatencyMs: r.lat ?? null,
       avgRetryCount: r.retry ?? null,
       totalTokens: r.tokens ?? 0,
       estimatedCost: r.cost || null,
+      answered: r.answered ?? 0,
+      abstained: r.abstained ?? 0,
+      retrievalFailed: r.retrievalFailed ?? 0,
+      avgCitationPrecision: r.citPrec ?? null,
     };
   }
 

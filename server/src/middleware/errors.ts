@@ -29,6 +29,17 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     status = 503;
     code = 'LLM_UNAVAILABLE';
     message = err.message;
+  } else if (isLlmRateLimit(err)) {
+    // The provider's quota is exhausted: an expected operational state, not a
+    // bug. Report it cleanly so a failed request is never mistaken for a
+    // successful one (and never leaks provider internals).
+    status = 503;
+    code = 'LLM_RATE_LIMITED';
+    message = 'The language model provider is rate limiting requests. Please retry shortly.';
+  } else if (isLlmTransportError(err)) {
+    status = 503;
+    code = 'LLM_UNAVAILABLE';
+    message = 'The language model provider is temporarily unreachable. Please retry shortly.';
   } else if (isMulterError(err)) {
     status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     code = 'UPLOAD_ERROR';
@@ -77,6 +88,19 @@ interface MulterLikeError extends Error {
 
 function isMulterError(err: unknown): err is MulterLikeError {
   return err instanceof Error && typeof (err as MulterLikeError).code === 'string' && 'field' in err;
+}
+
+/** Provider quota / rate-limit responses (HTTP 429 or an explicit rate_limit code). */
+function isLlmRateLimit(err: unknown): boolean {
+  const e = err as { status?: number; code?: string; type?: string };
+  return e?.status === 429 || e?.code === 'rate_limit_exceeded' || e?.type === 'tokens';
+}
+
+/** Network-level provider failures (connection reset, timeout, DNS). */
+function isLlmTransportError(err: unknown): boolean {
+  const e = err as { code?: string; name?: string };
+  if (e?.name && /APIConnection|Timeout/i.test(e.name)) return true;
+  return typeof e?.code === 'string' && ['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(e.code);
 }
 
 function isDuplicateKeyError(err: unknown): boolean {

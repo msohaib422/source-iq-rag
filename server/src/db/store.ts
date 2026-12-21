@@ -13,9 +13,11 @@
  */
 import type {
   ChunkRecord,
+  ContentKind,
   DocumentRecord,
   EvaluationRecord,
   EvaluationStats,
+  LexicalSearchParams,
   QueryRecord,
   QueryRecordStatus,
   ScoredChunk,
@@ -54,6 +56,8 @@ export interface CreateChunkInput {
   page: number | null;
   charStart: number | null;
   charEnd: number | null;
+  /** Structural role of the chunk text (primary, index, toc, ...). */
+  contentKind?: ContentKind;
   /** Optional website-ingestion metadata (absent for PDF chunks). */
   sourceType?: 'pdf' | 'website';
   pageUrl?: string | null;
@@ -86,28 +90,15 @@ export interface CreateUnansweredQueryInput {
   question: string;
 }
 
-export interface CreateEvaluationInput {
+/**
+ * Fields accepted when persisting an evaluation. Any audit field on
+ * EvaluationRecord may be supplied; the stores default what is missing, so new
+ * fields never require a migration of existing records.
+ */
+export interface CreateEvaluationInput extends Partial<Omit<EvaluationRecord, 'id' | 'userId' | 'createdAt'>> {
   userId: string;
   question: string;
   answer: string;
-  retrievedChunkIds?: string[];
-  retrievedDocumentIds?: string[];
-  retrievalScores?: number[];
-  retrievalQuality?: string | null;
-  faithfulnessScore?: number | null;
-  answerRelevancyScore?: number | null;
-  contextPrecision?: number | null;
-  contextRecall?: number | null;
-  answerCorrectness?: number | null;
-  hallucinationFindings?: string[];
-  retryCount?: number;
-  selfRagDecisions?: string[];
-  cragActions?: string[];
-  processingTimeMs?: number | null;
-  tokenUsage?: number | null;
-  estimatedCost?: number | null;
-  mode?: 'online' | 'offline';
-  benchmarkId?: string | null;
 }
 
 export interface ListUnansweredQueriesOptions {
@@ -151,6 +142,8 @@ export interface Store {
 
   // ---- vector search ----
   vectorSearch(params: VectorSearchParams): Promise<ScoredChunk[]>;
+  /** Keyword retrieval (Mongo $text / in-memory BM25) for hybrid fusion. */
+  lexicalSearch(params: LexicalSearchParams): Promise<ScoredChunk[]>;
 
   // ---- evaluations ----
   createEvaluation(input: CreateEvaluationInput): Promise<EvaluationRecord>;

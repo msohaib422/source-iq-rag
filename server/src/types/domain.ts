@@ -92,6 +92,8 @@ export interface ChunkRecord {
   charEnd: number | null;
   /** True when a human edited the text (so the UI can flag it). */
   edited: boolean;
+  /** Structural role of the chunk text (primary provision, index, TOC, ...). */
+  contentKind?: ContentKind;
   /** 'pdf' for uploaded files, 'website' for crawled pages (optional for legacy rows). */
   sourceType?: 'pdf' | 'website';
   /** The crawled page this chunk came from (website chunks only). */
@@ -103,6 +105,53 @@ export interface ChunkRecord {
   createdAt: Date;
   updatedAt: Date;
 }
+
+/**
+ * Structural role of a chunk: primary provisions vs. support material.
+ * Analytical indexes and tables of contents are useful for discovery but must
+ * not outrank the provision they point at.
+ */
+export type ContentKind = 'primary' | 'index' | 'toc' | 'frontmatter' | 'other';
+
+/** One fused/reranked candidate, persisted with the evaluation for auditability. */
+export interface RetrievalCandidate {
+  chunkId: string;
+  documentId: string;
+  ordinal: number;
+  page: number | null;
+  denseScore: number | null;
+  lexicalScore: number | null;
+  fusedScore: number;
+  rerankScore: number;
+  contentKind: ContentKind;
+}
+
+/** Per-query citation checks: every emitted marker is verified against its chunk. */
+export interface CitationValidation {
+  emitted: number;
+  validated: number;
+  invalid: { chunkId: string; reason: string }[];
+  /** validated / emitted (null when nothing was emitted). */
+  precision: number | null;
+  /** Answer sentences carrying at least one validated citation / factual sentences. */
+  coverage: number | null;
+}
+
+/**
+ * Outcome of one chat request, so a fallback is never counted as a success:
+ *  - answered            - grounded answer with validated citations
+ *  - partially_supported - answer produced but some claims are unsupported
+ *  - abstained           - the pipeline declined to answer
+ *  - retrieval_failed    - abstained although the document does contain evidence
+ *  - generation_failed   - no usable answer was produced
+ */
+export type AnswerStatus =
+  | 'answered'
+  | 'partially_supported'
+  | 'abstained'
+  | 'retrieval_failed'
+  | 'generation_failed';
+
 
 /**
  * Lifecycle of a Queries Management record.
@@ -165,6 +214,15 @@ export interface VectorSearchParams {
   minScore?: number;
 }
 
+/** Lexical (keyword) retrieval request, fused with vector search. */
+export interface LexicalSearchParams {
+  userId: string;
+  query: string;
+  limit: number;
+  /** Same document-level scoping as vector search. */
+  documentIds?: string[];
+}
+
 export interface StoreStats {
   users: number;
   documents: number;
@@ -202,6 +260,35 @@ export interface EvaluationRecord {
   mode: EvaluationMode;
   benchmarkId: string | null;
   createdAt: Date;
+
+  // ---- audit / integrity fields (added with the evaluation rebuild) ----
+  /** Documents the question was scoped to (empty = whole knowledge base). */
+  documentIds?: string[];
+  /** Ground truth, only ever present on offline benchmark records. */
+  expectedAnswer?: string | null;
+  /** Fused + reranked candidates with both scores, capped for storage. */
+  retrievalCandidates?: RetrievalCandidate[];
+  /** Chunk ids of the final context sent to the LLM. */
+  selectedContextChunkIds?: string[];
+  citationValidation?: CitationValidation | null;
+  answerStatus?: AnswerStatus | null;
+  /** Why the pipeline abstained (retrieval_failure / no_evidence / low_support ...). */
+  abstentionReason?: string | null;
+  /** True only when sufficient relevant evidence was actually retrieved. */
+  retrievalSufficient?: boolean | null;
+  // Ground-truth retrieval metrics (offline benchmark only).
+  retrievalRecallAtK?: number | null;
+  retrievalPrecisionAtK?: number | null;
+  mrr?: number | null;
+  ndcgAtK?: number | null;
+  // Provenance of the numbers above.
+  evaluationMethod?: string | null;
+  evaluationVersion?: string | null;
+  judgeModel?: string | null;
+  promptVersion?: string | null;
+  tokenUsageSource?: 'provider' | 'estimated' | null;
+  providerPromptTokens?: number | null;
+  providerCompletionTokens?: number | null;
 }
 
 export interface EvaluationStats {
@@ -217,6 +304,11 @@ export interface EvaluationStats {
   avgRetryCount: number | null;
   totalTokens: number;
   estimatedCost: number | null;
+  // ---- integrity fields ----
+  answered?: number;
+  abstained?: number;
+  retrievalFailed?: number;
+  avgCitationPrecision?: number | null;
 }
 
 /**

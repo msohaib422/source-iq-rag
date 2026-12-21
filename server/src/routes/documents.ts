@@ -1,4 +1,5 @@
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -154,6 +155,24 @@ documentsRouter.post(
     const kbId = await resolveKnowledgeBaseId(req.ctx.store, req.user!);
     const document = await req.ctx.store.getDocument(id, kbId);
     if (!document) throw notFound('Document not found.');
+    const { reprocess } = req.body as z.infer<typeof reindexSchema>;
+
+    if (reprocess) {
+      // Full re-run of the ingestion pipeline from the stored original file:
+      // the document keeps its id and metadata, only its chunks are rebuilt.
+      if (!document.storagePath) throw badRequest('This document has no stored file to reprocess.');
+      const buffer = await fs.readFile(document.storagePath);
+      const ingestion = await ingestDocument(req.ctx.store, { documentId: id, userId: kbId, buffer });
+      const updated = await req.ctx.store.getDocument(id, kbId);
+      req.ctx.invalidateTitle(id);
+      if (ingestion.status === 'failed') {
+        res.status(422).json({ document: updated, ingestion });
+        return;
+      }
+      res.json({ document: updated, ingestion });
+      return;
+    }
+
     const { updated } = await reembedDocument(req.ctx.store, { documentId: id, userId: kbId });
     res.json({ document: { ...document, chunkCount: updated }, updated });
   }),

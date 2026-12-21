@@ -3,29 +3,47 @@
  *
  * Flow:
  *   question
- *     -> embedQuery()            (BAAI/bge-small-en-v1.5, CLS + L2 norm, instruction prefix)
- *     -> store.vectorSearch()    (Atlas $vectorSearch, or in-memory cosine fallback)
+ *     -> classifyIntent()        (small talk never touches the knowledge base)
+ *     -> hybridRetrieve()        (dense + lexical, RRF fusion, feature reranking)
+ *     -> assessEvidence()        (CRAG: SUFFICIENT / PARTIAL / WEAK / NONE)
+ *         |- corrective rewrite + retrieval when evidence is insufficient
+ *         `- abstain when it stays unavailable (probe says retrieval failure)
+ *     -> buildContext()          (dedupe, cap support material, expand neighbours)
  *     -> buildPrompt()           (numbered, citation-friendly context blocks)
- *     -> llm.complete()/stream()
- *     -> citations               (mapped back to chunk + document metadata)
- *
- * Retrieval, grounding and citation assembly are identical for every LLM
- * provider; only the final generation step differs.
+ *     -> llm.completeDetailed()  (usage captured when the provider reports it)
+ *     -> validateCitations()     (every marker checked against its chunk)
+ *     -> verifyClaims()          (Self-RAG reflection; bounded corrective retry)
+ *     -> AnswerResult + PipelineMeta (persisted by the evaluation service)
  */
 import { env } from '../config/env.js';
 import type { Store } from '../db/store.js';
-import type { ChunkRecord, Citation, ScoredChunk } from '../types/domain.js';
+import type {
+  AnswerStatus,
+  ChunkRecord,
+  Citation,
+  CitationValidation,
+  RetrievalCandidate,
+  ScoredChunk,
+} from '../types/domain.js';
+import type { LlmUsage } from './llm/types.js';
 import { embedQuery } from './embeddings.js';
 import { getLlmProvider, type LlmProvider } from './llm/index.js';
-import { applyCleanResponseFormatting, CleanResponseFormatter } from './formatting.js';
+import { applyCleanResponseFormatting } from './formatting.js';
 import { FALLBACK_REPLY } from './fallback.js';
 import { getRagConfig } from './ragConfig.js';
 import {
-  answerRelevancy,
-  checkFaithfulness,
-  contextPrecision,
-  tokenOverlap,
-} from './evaluation.js';
+  assessEvidence,
+  buildContext,
+  hybridRetrieve,
+  type EvidenceGrade,
+  type RankedChunk,
+} from './retrieval.js';
+import { validateCitations } from './citation.js';
+import { classifyAnswerStatus, questionCoverage, verifyClaims, type ClaimVerdict } from './grounding.js';
+import { classifyContent, focusWords, keyTerms, referencedInstrument, referencedOrdinals, tokenize } from './textStructure.js';
+
+/** Version of the answering prompt + pipeline behaviour, persisted with evaluations. */
+export const PROMPT_VERSION = 'sourceiq-rag-v2';
 
 export const SYSTEM_PROMPT = [
   'You are SourceIQ, a careful research assistant that answers questions strictly from the numbered context passages supplied by the user.',
@@ -34,7 +52,7 @@ export const SYSTEM_PROMPT = [
   '1. Use only information that appears in the context passages. Never use outside or pretrained knowledge to fill a gap.',
   '2. If the passages do not contain the answer, respond with exactly: "I\'d be happy to help! This information isn\'t available just yet, but stay tuned for future updates. Could you share a little more detail about what you\'re looking for?" Never guess a date, figure, name, policy or procedure.',
   '3. If the passages are off-topic, ambiguous or too vague to settle the question, respond with the same friendly message instead of forcing an answer.',
-  '4. If only part of a question is supported, answer the supported part and state clearly which part you could not verify.',
+  '4. When a question has several parts, answer every part the passages support and explicitly name the parts the retrieved passages do not cover. Never say that information is absent from the document itself - you only see retrieved passages, not the whole document.',
   '5. Be concise and factual. Quote figures, names and dates exactly as written in the passages.',
   '',
   'Citation rules:',
@@ -56,12 +74,6 @@ export interface RetrieveOptions {
 
 // ---------------------------------------------------------------------------
 // Intent
-//
-// Small talk must not be answered as a retrieval question: asking the model to
-// ground "Hi" in a knowledge base produces the robotic "there is no relevant
-// information in the provided context" answer. Conversely a factual question
-// must never be answered without retrieval. The split is made here, on the
-// request text alone, so no extra model call is introduced.
 // ---------------------------------------------------------------------------
 
 export type SmallTalkKind = 'greeting' | 'wellbeing' | 'thanks' | 'farewell' | 'affirmation' | 'identity';
@@ -88,12 +100,6 @@ const GREETING_TOKENS = new Set([
   'morning', 'afternoon', 'evening', 'namaste', 'hola', 'ciao',
 ]);
 
-/**
- * Every token that can legitimately appear in a message that is nothing but
- * pleasantry. A message is conversational only when *all* of its tokens are in
- * here, which keeps "what is the greeting policy in this document?" a knowledge
- * question rather than a greeting.
- */
 const CONVERSATIONAL_TOKENS = new Set([
   ...GREETING_TOKENS,
   'good', 'day', 'night', 'morning',
@@ -133,7 +139,6 @@ const THANKS = [
 ];
 const FAREWELL = [/\b(?:bye|goodbye|good\s+night|see\s+you|see\s+ya|take\s+care|cya)\b/];
 
-/** High-precision "there is nothing actionable here" shapes. */
 const UNCLEAR_PATTERNS = [
   /^(?:why|how|what|when|where|who|which|really|and|then|so|hm+|hmm+|huh|uh)\??$/,
   /^(?:tell me more|more|go on|continue|and so|hm+|hmm+|huh|uh|eh)+$/,
@@ -159,8 +164,6 @@ export function classifyIntent(question: string): ChatIntent {
     return { kind: 'conversational', smallTalk: 'affirmation' };
   }
 
-  // A greeting that carries a factual question is still a knowledge question;
-  // only the leading pleasantry is answered conversationally.
   const opening = tokens[0];
   return { kind: 'knowledge', greeting: opening !== undefined && GREETING_TOKENS.has(opening) ? 'greeting' : null };
 }
@@ -192,7 +195,6 @@ const SMALL_TALK_REPLIES: Record<SmallTalkKind, readonly string[]> = {
   ],
 };
 
-/** Deterministic choice so the same greeting always gets the same reply. */
 function pickReply(kind: SmallTalkKind, seed: string): string {
   const options = SMALL_TALK_REPLIES[kind];
   let hash = 0;
@@ -206,10 +208,10 @@ export const CLARIFY_REPLY =
 
 export { FALLBACK_REPLY };
 
-/** Detect technical/generic fallback refusals so they can be normalized. */
 function isTechnicalFallback(answer: string): boolean {
   const text = answer.trim();
   if (!text) return true;
+  if (text === FALLBACK_REPLY) return true;
   if (text.length > 400) return false;
   const lower = text.toLowerCase();
   return (
@@ -225,12 +227,6 @@ function isTechnicalFallback(answer: string): boolean {
   );
 }
 
-/** Split into word-sized pieces so a fixed reply still streams like an answer. */
-function* wordGroups(text: string): Generator<string, void, unknown> {
-  for (const part of text.match(/\S+\s*/g) ?? [text]) yield part;
-}
-
-/** Acknowledge a leading greeting without letting it weaken the grounded answer. */
 function withGreeting(answer: string, greeting: SmallTalkKind | null, seed: string): string {
   if (!greeting) return answer;
   return `${pickReply(greeting, seed)}\n\n${answer}`;
@@ -264,6 +260,27 @@ function excerpt(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars).trimEnd()}…`;
 }
 
+/**
+ * Excerpt centred on the first question term found in the text, so the snippet
+ * shown beside a citation actually contains the evidence it is cited for.
+ */
+function focusedExcerpt(text: string, maxChars: number, focus: string[]): string {
+  if (text.length <= maxChars || !focus.length) return excerpt(text, maxChars);
+  const lower = text.toLowerCase();
+  let hit = -1;
+  for (const term of focus) {
+    const i = lower.indexOf(term);
+    if (i >= 0) {
+      hit = i;
+      break;
+    }
+  }
+  if (hit < 0) return excerpt(text, maxChars);
+  const start = Math.max(0, Math.min(hit - Math.floor(maxChars / 3), text.length - maxChars));
+  const end = Math.min(text.length, start + maxChars);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+}
+
 const MAX_CONTEXT_CHARS_PER_CHUNK = 1600;
 
 export function buildPrompt(question: string, chunks: ScoredChunk[]): { prompt: string; contextLabels: string[] } {
@@ -286,7 +303,10 @@ export function buildPrompt(question: string, chunks: ScoredChunk[]): { prompt: 
     return `[${header.join(' | ')}]\n${excerpt(scored.chunk.text, MAX_CONTEXT_CHARS_PER_CHUNK)}`;
   });
 
-  const prompt = `Context:\n${blocks.join('\n\n')}\n\nQuestion: ${question}\n\nAnswer using only the context above, citing with [n].`;
+  const prompt =
+    `Context:\n${blocks.join('\n\n')}\n\nQuestion: ${question}\n\n` +
+    'Answer every part of the question using only the context above, citing each claim with [n]. ' +
+    'If a part is not covered by the context, say the retrieved passages do not cover it - never claim it is absent from the document itself.';
   return { prompt, contextLabels: blocks.map((_, i) => String(i + 1)) };
 }
 
@@ -294,7 +314,7 @@ export function buildPrompt(question: string, chunks: ScoredChunk[]): { prompt: 
 // resolver so this module stays storage-agnostic.
 let documentTitleResolver: ((documentId: string) => string | null) | null = null;
 
-export function setDocumentTitleResolver(fn: (documentId: string) => string | null): void {
+export function setDocumentTitleResolver(fn: ((documentId: string) => string | null) | null): void {
   documentTitleResolver = fn;
 }
 
@@ -303,7 +323,7 @@ function citationMeta(chunk: ChunkRecord): { documentTitle: string; page: number
   return { documentTitle: title, page: chunk.page, pageUrl: chunk.pageUrl ?? null };
 }
 
-export function buildCitations(chunks: ScoredChunk[], maxChars = 320): Citation[] {
+export function buildCitations(chunks: ScoredChunk[], maxChars = 320, focus: string[] = []): Citation[] {
   return chunks.map(({ chunk, score }) => {
     const { documentTitle, page, pageUrl } = citationMeta(chunk);
     return {
@@ -312,10 +332,9 @@ export function buildCitations(chunks: ScoredChunk[], maxChars = 320): Citation[
       documentTitle,
       ordinal: chunk.ordinal,
       page,
-      // Only carried for website chunks so PDF citations stay byte-identical.
       ...(pageUrl ? { pageUrl } : {}),
       score: Number(score.toFixed(6)),
-      snippet: excerpt(chunk.text, maxChars),
+      snippet: focusedExcerpt(chunk.text, maxChars, focus),
     };
   });
 }
@@ -334,7 +353,7 @@ export function buildCitations(chunks: ScoredChunk[], maxChars = 320): Citation[
  */
 export function alignCitationsToAnswer(answer: string, citations: Citation[]): Citation[] {
   const referenced = new Set<string>();
-  for (const m of answer.matchAll(/[\[［【]\s*(\d{1,2})\s*[\]］】]/g)) {
+  for (const m of answer.matchAll(/[\[［【]\s*(\d{1,2})(?:\s*†[^\]］】]*)?\s*[\]］】]/g)) {
     const citation = citations[Number(m[1]) - 1];
     if (citation) referenced.add(citation.chunkId);
   }
@@ -342,16 +361,31 @@ export function alignCitationsToAnswer(answer: string, citations: Citation[]): C
 }
 
 export interface PipelineMeta {
+  /** Legacy CRAG label (CORRECT / AMBIGUOUS / INCORRECT) for existing UI. */
   retrievalQuality: string | null;
+  /** New evidence grade (SUFFICIENT / PARTIAL / WEAK / NONE). */
+  retrievalGrade: EvidenceGrade | null;
   retryCount: number;
   selfRagDecisions: string[];
   cragActions: string[];
   retrievedChunks: ScoredChunk[];
+  /** Fused + reranked candidates (capped) for auditability. */
+  candidates: RetrievalCandidate[];
+  selectedContextChunkIds: string[];
   faithfulnessScore: number | null;
   answerRelevancyScore: number | null;
   contextPrecision: number | null;
   hallucinationFindings: string[];
+  claims: ClaimVerdict[];
   processingTimeMs: number;
+  answerStatus: AnswerStatus;
+  abstentionReason: string | null;
+  /** Whether retrieval evidence was sufficient (false on any abstention). */
+  retrievalSufficient: boolean | null;
+  citationValidation: CitationValidation | null;
+  promptVersion: string;
+  tokenUsage: LlmUsage | null;
+  tokenUsageSource: 'provider' | 'estimated' | null;
 }
 
 export interface AnswerResult {
@@ -395,18 +429,75 @@ export function rewriteQuery(question: string, chunks: ScoredChunk[]): string {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4)
     .map(([t]) => t);
-  return extra.length ? `${question} ${extra.join(' ')}` : question;
+  // Keep numbered references ("Eighth Amendment" -> VIII) so the rewritten
+  // query can match the provision heading instead of only its index entry.
+  const romans = referencedOrdinals(question);
+  const base = extra.length ? `${question} ${extra.join(' ')}` : question;
+  return romans.length ? `${base} ${romans.join(' ')}` : base;
 }
 
+/** Lexical variant of the question with roman numerals for numbered references. */
+function lexicalQueryFor(question: string): string {
+  const romans = referencedOrdinals(question);
+  return romans.length ? `${question} ${romans.join(' ')}` : question;
+}
+
+function asRanked(chunks: ScoredChunk[], question: string): RankedChunk[] {
+  return chunks
+    .map((c) => ({
+      ...c,
+      denseScore: c.score,
+      lexicalScore: null,
+      fusedScore: c.score,
+      rerankScore: c.score,
+      contentKind: c.chunk.contentKind ?? classifyContent(c.chunk.text),
+    }))
+    .sort((a, b) => b.rerankScore - a.rerankScore);
+}
+
+function legacyQuality(grade: EvidenceGrade): 'CORRECT' | 'AMBIGUOUS' | 'INCORRECT' {
+  if (grade === 'SUFFICIENT') return 'CORRECT';
+  if (grade === 'PARTIAL') return 'AMBIGUOUS';
+  return 'INCORRECT';
+}
+
+/**
+ * CRAG grading. Kept for compatibility: it maps the evidence-based assessment
+ * onto the original three labels (never CORRECT for empty retrieval).
+ */
 export function gradeRetrieval(chunks: ScoredChunk[], question: string): 'CORRECT' | 'AMBIGUOUS' | 'INCORRECT' {
   const cfg = getRagConfig();
   if (!cfg.cragEnabled) return chunks.length ? 'CORRECT' : 'INCORRECT';
-  if (!chunks.length) return 'INCORRECT';
-  const maxScore = Math.max(...chunks.map((c) => c.score));
-  const overlap = chunks.slice(0, 3).some((c) => tokenOverlap(question, c.chunk.text) >= 0.1);
-  if (maxScore >= cfg.correctThreshold && overlap) return 'CORRECT';
-  if (maxScore >= cfg.ambiguousThreshold) return 'AMBIGUOUS';
-  return 'INCORRECT';
+  const assessment = assessEvidence(asRanked(chunks, question), question, {
+    correct: cfg.correctThreshold,
+    ambiguous: cfg.ambiguousThreshold,
+  });
+  return legacyQuality(assessment.grade);
+}
+
+function mergeRanked(target: Map<string, RankedChunk>, incoming: RankedChunk[]): void {
+  for (const item of incoming) {
+    const existing = target.get(item.chunk.id);
+    if (!existing || item.rerankScore > existing.rerankScore) target.set(item.chunk.id, item);
+  }
+}
+
+function sortedRanked(map: Map<string, RankedChunk>): RankedChunk[] {
+  return [...map.values()].sort((a, b) => b.rerankScore - a.rerankScore);
+}
+
+function toCandidate(ranked: RankedChunk): RetrievalCandidate {
+  return {
+    chunkId: ranked.chunk.id,
+    documentId: ranked.chunk.documentId,
+    ordinal: ranked.chunk.ordinal,
+    page: ranked.chunk.page,
+    denseScore: ranked.denseScore === null ? null : Number(ranked.denseScore.toFixed(4)),
+    lexicalScore: ranked.lexicalScore === null ? null : Number(ranked.lexicalScore.toFixed(4)),
+    fusedScore: Number(ranked.fusedScore.toFixed(6)),
+    rerankScore: Number(ranked.rerankScore.toFixed(6)),
+    contentKind: ranked.contentKind,
+  };
 }
 
 export async function runRagPipeline(
@@ -420,154 +511,336 @@ export async function runRagPipeline(
 
   const meta: PipelineMeta = {
     retrievalQuality: null,
+    retrievalGrade: null,
     retryCount: 0,
     selfRagDecisions: [],
     cragActions: [],
     retrievedChunks: [],
+    candidates: [],
+    selectedContextChunkIds: [],
     faithfulnessScore: null,
     answerRelevancyScore: null,
     contextPrecision: null,
     hallucinationFindings: [],
+    claims: [],
     processingTimeMs: 0,
+    answerStatus: 'answered',
+    abstentionReason: null,
+    retrievalSufficient: null,
+    citationValidation: null,
+    promptVersion: PROMPT_VERSION,
+    tokenUsage: null,
+    tokenUsageSource: null,
+  };
+
+  const finish = (result: AnswerResult): { result: AnswerResult; meta: PipelineMeta } => {
+    meta.processingTimeMs = Date.now() - started;
+    result.meta = meta;
+    return { result, meta };
   };
 
   // Conversational / unclear: no retrieval.
   if (intent.kind === 'conversational') {
-    const answer = pickReply(intent.smallTalk, options.question);
-    const result = directResult(answer, provider);
-    meta.processingTimeMs = Date.now() - started;
-    result.meta = meta;
-    return { result, meta };
+    const result = directResult(pickReply(intent.smallTalk, options.question), provider);
+    meta.answerStatus = 'answered';
+    return finish(result);
   }
   if (intent.kind === 'unclear') {
     const result = directResult(CLARIFY_REPLY, provider);
-    meta.processingTimeMs = Date.now() - started;
-    result.meta = meta;
-    return { result, meta };
+    meta.answerStatus = 'answered';
+    return finish(result);
   }
 
   const selfRagEnabled = cfg.selfRagEnabled;
   if (selfRagEnabled) meta.selfRagDecisions.push('retrieval-necessary:true');
 
-  const maxRetries = selfRagEnabled ? cfg.maxRetries : 0;
+  const maxRetries = selfRagEnabled || cfg.cragEnabled ? cfg.maxRetries : 0;
+  const limit = Math.min(options.limit ?? env.VECTOR_LIMIT, 20);
+  const pool = new Map<string, RankedChunk>();
   let attempt = 0;
+  let correctiveRetrievals = 0;
+  let partialCorrected = false;
   let currentQuestion = options.question;
-  let combined: ScoredChunk[] = [];
-  let quality: 'CORRECT' | 'AMBIGUOUS' | 'INCORRECT' = 'INCORRECT';
+  let assessment = assessEvidence([], options.question, {
+    correct: cfg.correctThreshold,
+    ambiguous: cfg.ambiguousThreshold,
+  });
 
+  /**
+   * Abstention path: distinguish "the document has evidence we failed to
+   * retrieve" from "the selected documents probably do not contain it" using a
+   * lexical probe. The answer itself stays the friendly refusal either way.
+   */
+  const abstain = async (statusHint: AnswerStatus): Promise<{ result: AnswerResult; meta: PipelineMeta }> => {
+    let probeCoverage = 0;
+    let probeHits = 0;
+    try {
+      const terms = keyTerms(options.question);
+      const probe = await store.lexicalSearch({
+        userId: options.userId,
+        query: `${terms.join(' ')} ${referencedOrdinals(options.question).join(' ')}`.trim() || options.question,
+        limit: 5,
+        ...(options.documentIds?.length ? { documentIds: options.documentIds } : {}),
+      });
+      probeHits = probe.length;
+      if (probe.length) {
+        const wanted = new Set(terms);
+        const found = new Set(probe.flatMap((p) => tokenize(p.chunk.text)));
+        const hits = [...wanted].filter((t) => found.has(t)).length;
+        probeCoverage = wanted.size ? hits / wanted.size : 0;
+      }
+    } catch {
+      // A probe failure must never surface as a chat failure.
+    }
+    const evidenceExists = probeHits > 0 && probeCoverage >= 0.5;
+    meta.answerStatus = evidenceExists ? 'retrieval_failed' : statusHint;
+    meta.abstentionReason = evidenceExists ? 'retrieval_failure' : 'no_evidence_in_selected_documents';
+    meta.retrievalSufficient = false;
+    // A refusal is not perfect faithfulness - it has no verified claims at all.
+    meta.faithfulnessScore = null;
+    meta.answerRelevancyScore = null;
+    meta.contextPrecision = null;
+    meta.retrievedChunks = [];
+    meta.selectedContextChunkIds = [];
+    const result = directResult(withGreeting(FALLBACK_REPLY, intent.greeting, options.question), provider);
+    return finish(result);
+  };
+
+  // ---- Phase A: retrieval with CRAG correction -----------------------------
   while (true) {
-    const ctx = await retrieveContext(store, { ...options, question: currentQuestion });
-    const chunks = ctx.chunks;
-    quality = gradeRetrieval(chunks, options.question);
-    meta.retrievalQuality = quality;
-
-    if (cfg.cragEnabled && quality === 'INCORRECT') {
-      meta.cragActions.push('INCORRECT');
-      if (attempt >= maxRetries) {
-        meta.selfRagDecisions.push('abstain:no-evidence');
-        const result = directResult(withGreeting(FALLBACK_REPLY, intent.greeting, options.question), provider);
-        meta.retrievedChunks = [];
-        meta.faithfulnessScore = 1;
-        meta.answerRelevancyScore = answerRelevancy(options.question, result.answer);
-        meta.processingTimeMs = Date.now() - started;
-        meta.retryCount = attempt;
-        result.meta = meta;
-        return { result, meta };
-      }
-      meta.cragActions.push('rewrite-query');
-      currentQuestion = rewriteQuery(options.question, chunks);
-      attempt += 1;
-      meta.retryCount = attempt;
-      continue;
-    }
-
-    if (cfg.cragEnabled && quality === 'AMBIGUOUS') {
-      meta.cragActions.push('AMBIGUOUS');
-      const rewritten = rewriteQuery(options.question, chunks);
-      const extraCtx = await retrieveContext(store, { ...options, question: rewritten });
-      const map = new Map<string, ScoredChunk>();
-      for (const c of chunks) map.set(c.chunk.id, c);
-      for (const c of extraCtx.chunks) {
-        const existing = map.get(c.chunk.id);
-        if (!existing || c.score > existing.score) map.set(c.chunk.id, c);
-      }
-      combined = [...map.values()].sort((a, b) => b.score - a.score).slice(0, options.limit ?? env.VECTOR_LIMIT);
-      meta.cragActions.push('additional-retrieval');
-    } else {
-      combined = chunks;
-    }
-
-    meta.retrievedChunks = combined;
-
-    const threshold = cfg.ambiguousThreshold;
-    let contextChunks = combined.filter((c) => c.score >= threshold);
-    if (!contextChunks.length) contextChunks = combined.slice(0, Math.min(3, combined.length));
-
-    if (!contextChunks.length) {
-      const result = directResult(withGreeting(FALLBACK_REPLY, intent.greeting, options.question), provider);
-      meta.faithfulnessScore = 1;
-      meta.answerRelevancyScore = answerRelevancy(options.question, result.answer);
-      meta.processingTimeMs = Date.now() - started;
-      meta.retryCount = attempt;
-      result.meta = meta;
-      return { result, meta };
-    }
-
-    const { prompt } = buildPrompt(options.question, contextChunks);
-    const citations = buildCitations(contextChunks);
-
-    const raw = await provider.complete({
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: prompt }],
+    const ranked = cfg.hybridEnabled
+      ? (await hybridRetrieve(store, {
+          userId: options.userId,
+          question: currentQuestion,
+          lexicalQuery: lexicalQueryFor(currentQuestion),
+          ...(options.documentIds?.length ? { documentIds: options.documentIds } : {}),
+          candidateLimit: env.RAG_CANDIDATE_LIMIT,
+          ...(options.minScore !== undefined ? { minScore: options.minScore } : {}),
+          rerank: cfg.rerankEnabled,
+        })).ranked
+      : asRanked(
+          (
+            await store.vectorSearch({
+              userId: options.userId,
+              queryEmbedding: await embedQuery(currentQuestion),
+              limit: env.RAG_CANDIDATE_LIMIT,
+              numCandidates: Math.max(env.VECTOR_NUM_CANDIDATES, env.RAG_CANDIDATE_LIMIT * 10),
+              ...(options.documentIds?.length ? { documentIds: options.documentIds } : {}),
+              ...(options.minScore !== undefined ? { minScore: options.minScore } : {}),
+            })
+          ),
+          options.question,
+        );
+    mergeRanked(pool, ranked);
+    const merged = sortedRanked(pool);
+    assessment = assessEvidence(merged, options.question, {
+      correct: cfg.correctThreshold,
+      ambiguous: cfg.ambiguousThreshold,
     });
+    meta.retrievalGrade = assessment.grade;
+    meta.retrievalQuality = legacyQuality(assessment.grade);
 
-    const answerText = isTechnicalFallback(raw) ? FALLBACK_REPLY : raw;
+    if (!cfg.cragEnabled || assessment.grade === 'SUFFICIENT') break;
 
-    // Self-reflection
-    let faithful = true;
-    let unsupported: string[] = [];
-    if (selfRagEnabled && answerText !== FALLBACK_REPLY) {
-      const fr = checkFaithfulness(answerText, contextChunks);
-      faithful = fr.score >= 0.5;
-      unsupported = fr.unsupportedClaims;
-      meta.faithfulnessScore = fr.score;
-      meta.hallucinationFindings = unsupported;
-      meta.selfRagDecisions.push(`faithfulness:${fr.score.toFixed(2)}`);
-      if (!faithful && attempt < maxRetries) {
-        meta.selfRagDecisions.push('retry:unfaithful');
-        currentQuestion = rewriteQuery(options.question, contextChunks);
+    if (assessment.grade === 'PARTIAL') {
+      // One extra retrieval to widen partial evidence; never a loop.
+      meta.cragActions.push('PARTIAL');
+      if (!partialCorrected && attempt < maxRetries) {
+        partialCorrected = true;
+        meta.cragActions.push('additional-retrieval');
+        currentQuestion = rewriteQuery(options.question, merged);
         attempt += 1;
+        correctiveRetrievals += 1;
         meta.retryCount = attempt;
         continue;
       }
+      break;
     }
 
-    if (answerText === FALLBACK_REPLY) {
-      meta.faithfulnessScore = 1;
-      meta.hallucinationFindings = [];
+    // WEAK or NONE
+    meta.cragActions.push(assessment.grade);
+    if (attempt >= maxRetries) {
+      if (selfRagEnabled) meta.selfRagDecisions.push('abstain:no-evidence');
+      return abstain('abstained');
     }
-
-    const finalAnswer = withGreeting(applyCleanResponseFormatting(answerText), intent.greeting, options.question);
-    const finalCitations = isTechnicalFallback(raw) ? [] : alignCitationsToAnswer(raw, citations);
-
-    const result: AnswerResult = {
-      answer: finalAnswer,
-      citations: finalCitations,
-      retrievedCount: contextChunks.length,
-      usedProvider: provider.name,
-      usedModel: provider.model,
-    };
-
-    meta.retrievedChunks = contextChunks;
-    meta.retrievalQuality = quality;
+    meta.cragActions.push('rewrite-query');
+    currentQuestion = rewriteQuery(options.question, merged);
+    attempt += 1;
+    correctiveRetrievals += 1;
     meta.retryCount = attempt;
-    meta.answerRelevancyScore = answerRelevancy(options.question, finalAnswer);
-    meta.contextPrecision = contextPrecision(contextChunks, raw);
-    meta.hallucinationFindings = unsupported;
-    meta.processingTimeMs = Date.now() - started;
-    result.meta = meta;
-    return { result, meta };
   }
+  if (selfRagEnabled) {
+    meta.selfRagDecisions.push(`evidence:${(meta.retrievalGrade ?? 'none').toLowerCase()}:${assessment.coverage.toFixed(2)}`);
+    if (correctiveRetrievals > 0) meta.selfRagDecisions.push(`corrective-retrievals:${correctiveRetrievals}`);
+  }
+
+  // ---- Phase B: context construction ---------------------------------------
+  const ranked = sortedRanked(pool);
+  const context = buildContext(ranked, {
+    maxChunks: limit,
+    maxChars: env.RAG_MAX_CONTEXT_CHARS,
+    expandNeighbours: true,
+    preferredOrdinals: referencedOrdinals(options.question),
+    ordinalInstrument: referencedInstrument(options.question),
+  });
+  if (!context.selected.length) {
+    if (selfRagEnabled) meta.selfRagDecisions.push('abstain:no-context');
+    return abstain('abstained');
+  }
+
+  meta.retrievedChunks = context.selected;
+  meta.candidates = ranked.slice(0, 20).map(toCandidate);
+  meta.selectedContextChunkIds = context.selected.map((c) => c.chunk.id);
+  meta.retrievalSufficient = assessment.grade === 'SUFFICIENT';
+  const citations = buildCitations(context.selected, 320, focusWords(options.question));
+
+  // ---- Phase C: generation + reflection -----------------------------------
+  const { prompt } = buildPrompt(options.question, context.selected);
+  let correctiveNote = '';
+  let generationAttempt = 0;
+  const generationBudget = Math.max(0, maxRetries - attempt);
+  let raw = '';
+  let answerText = '';
+  let verification = verifyClaims('', context.selected);
+  let citationCheck = validateCitations('', context.selected);
+  let coverage = 0;
+
+  while (true) {
+    const fullPrompt = correctiveNote ? `${prompt}\n\n${correctiveNote}` : prompt;
+    const completion = provider.completeDetailed
+      ? await provider.completeDetailed({ system: SYSTEM_PROMPT, messages: [{ role: 'user', content: fullPrompt }] })
+      : { text: await provider.complete({ system: SYSTEM_PROMPT, messages: [{ role: 'user', content: fullPrompt }] }), usage: null };
+    if (completion.usage) {
+      meta.tokenUsage = completion.usage;
+      meta.tokenUsageSource = 'provider';
+    } else {
+      meta.tokenUsage = null;
+      meta.tokenUsageSource = 'estimated';
+    }
+    raw = completion.text;
+    answerText = isTechnicalFallback(raw) ? FALLBACK_REPLY : raw;
+    verification = verifyClaims(answerText, context.selected);
+    coverage = questionCoverage(options.question, answerText);
+
+    const isFallback = answerText === FALLBACK_REPLY;
+    const unsupported = verification.unsupported + verification.contradicted;
+    const hasMarkers = /[\[［【]\s*\d{1,2}(?:\s*†[^\]］】]*)?\s*[\]］】]/.test(raw);
+    citationCheck = validateCitations(raw, context.selected);
+    const citationProblem =
+      !isFallback && hasMarkers && citationCheck.precision !== null && citationCheck.precision < 1;
+    const needsRetry =
+      generationAttempt < generationBudget &&
+      generationAttempt < 1 &&
+      (unsupported > 0 ||
+        coverage < 0.5 ||
+        !hasMarkers ||
+        citationProblem ||
+        (isFallback && assessment.grade === 'SUFFICIENT'));
+    if (!needsRetry) break;
+
+    const missing = keyTerms(options.question).filter((t) => !new Set(tokenize(answerText)).has(t));
+    correctiveNote = [
+      'Correction required for the answer above:',
+      unsupported > 0
+        ? '- Remove or correct every statement the context does not support.'
+        : '- Address every part of the question.',
+      !hasMarkers ? '- Attach the supporting passage number to each claim, e.g. [1].' : '',
+      citationProblem
+        ? '- Some passage numbers do not contain the statements they are attached to. Attach each claim to the passage that contains it, or drop the claim.'
+        : '',
+      missing.length ? `- The answer does not mention: ${missing.slice(0, 6).join(', ')}.` : '',
+      '- Use only the context passages; cite each claim with [n]. Do not mention this correction.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    generationAttempt += 1;
+    attempt += 1;
+    meta.retryCount = attempt;
+    if (selfRagEnabled) {
+      meta.selfRagDecisions.push(
+        isFallback
+          ? 'retry:ungrounded'
+          : unsupported > 0
+            ? 'retry:unfaithful'
+            : citationProblem
+              ? 'retry:citation-mismatch'
+              : !hasMarkers
+                ? 'retry:uncited'
+                : 'retry:incomplete',
+      );
+    }
+  }
+
+  // ---- Phase D: citations, status, metadata --------------------------------
+  const aligned = alignCitationsToAnswer(raw, citations).filter((c) =>
+    citationCheck.preferredChunkIds.includes(c.chunkId),
+  );
+  const finalCitations = aligned.sort((a, b) => b.score - a.score);
+  const isFallback = answerText === FALLBACK_REPLY;
+
+  meta.citationValidation = {
+    emitted: citationCheck.emitted,
+    validated: citationCheck.validated,
+    invalid: citationCheck.invalid,
+    precision: citationCheck.precision,
+    coverage: citationCheck.coverage,
+  };
+  meta.claims = verification.claims;
+  meta.hallucinationFindings = verification.claims
+    .filter((c) => c.label === 'unsupported' || c.label === 'contradicted')
+    .map((c) => c.claim);
+  meta.faithfulnessScore = verification.score;
+  meta.answerStatus = classifyAnswerStatus({
+    answer: answerText,
+    isFallback,
+    validatedCitations: citationCheck.validated,
+    verificationScore: verification.score,
+  });
+
+  if (isFallback) {
+    // The model declined after retrieval: classify the abstention honestly.
+    let probeCoverage = 0;
+    let probeHits = 0;
+    try {
+      const terms = keyTerms(options.question);
+      const probe = await store.lexicalSearch({
+        userId: options.userId,
+        query: `${terms.join(' ')} ${referencedOrdinals(options.question).join(' ')}`.trim() || options.question,
+        limit: 5,
+        ...(options.documentIds?.length ? { documentIds: options.documentIds } : {}),
+      });
+      probeHits = probe.length;
+      if (probe.length) {
+        const wanted = new Set(terms);
+        const found = new Set(probe.flatMap((p) => tokenize(p.chunk.text)));
+        probeCoverage = wanted.size ? [...wanted].filter((t) => found.has(t)).length / wanted.size : 0;
+      }
+    } catch {
+      // ignore probe failures
+    }
+    const evidenceExists = probeHits > 0 && probeCoverage >= 0.5;
+    meta.answerStatus = evidenceExists ? 'retrieval_failed' : 'abstained';
+    meta.abstentionReason = evidenceExists ? 'retrieval_failure' : 'no_evidence_in_selected_documents';
+    meta.faithfulnessScore = null;
+    meta.claims = [];
+    meta.hallucinationFindings = [];
+  }
+
+  if (selfRagEnabled) {
+    if (verification.score !== null) meta.selfRagDecisions.push(`faithfulness:${verification.score.toFixed(2)}`);
+    meta.selfRagDecisions.push(`coverage:${coverage.toFixed(2)}`);
+    meta.selfRagDecisions.push(meta.answerStatus === 'answered' ? 'accept' : `status:${meta.answerStatus}`);
+  }
+
+  const finalAnswer = withGreeting(applyCleanResponseFormatting(answerText), intent.greeting, options.question);
+  const result: AnswerResult = {
+    answer: finalAnswer,
+    citations: isFallback ? [] : finalCitations,
+    retrievedCount: context.selected.length,
+    usedProvider: provider.name,
+    usedModel: provider.model,
+  };
+  return finish(result);
 }
 
 export async function answerQuestion(
@@ -594,4 +867,9 @@ export async function* streamAnswer(
     yield { type: 'delta', payload: { text: part } };
   }
   yield { type: 'done', payload: { citations: result.citations, answerLength: text.length } };
+}
+
+/** Split into word-sized pieces so a fixed reply still streams like an answer. */
+function* wordGroups(text: string): Generator<string, void, unknown> {
+  for (const part of text.match(/\S+\s*/g) ?? [text]) yield part;
 }

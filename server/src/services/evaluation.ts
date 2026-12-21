@@ -7,6 +7,8 @@
  * silently fails when the provider is unavailable.
  */
 import type { ScoredChunk } from '../types/domain.js';
+import { cosineSimilarity, embedDocuments } from './embeddings.js';
+import { keyTerms, tokenize } from './textStructure.js';
 
 const STOP = new Set([
   'a','an','the','is','are','was','were','be','been','being','of','in','on','at','to','for','with','and','or','but',
@@ -134,4 +136,65 @@ export function hallucinationFindings(answer: string, chunks: ScoredChunk[]): st
 
 export function evidenceCoverage(answer: string, chunks: ScoredChunk[]): number {
   return checkFaithfulness(answer, chunks).score;
+}
+
+// ---------------------------------------------------------------------------
+// Semantic additions (used by the rebuilt evaluation service)
+// ---------------------------------------------------------------------------
+
+/**
+ * Semantic answer relevancy: cosine similarity between the question and the
+ * answer embeddings from the local model. Symmetric use - both texts are
+ * embedded as documents, so no retrieval instruction is applied.
+ */
+export async function embeddingRelevancy(question: string, answer: string): Promise<number | null> {
+  if (!question.trim() || !answer.trim()) return null;
+  const [q, a] = await embedDocuments([question, answer]);
+  if (!q || !a) return null;
+  return Math.max(0, Math.min(1, cosineSimilarity(q, a)));
+}
+
+/**
+ * Rank-weighted context precision (average precision over the context order).
+ * `relevance[i]` says whether chunk i was actually useful.
+ */
+export function averagePrecision(relevance: boolean[]): number | null {
+  const total = relevance.filter(Boolean).length;
+  if (!total) return 0;
+  let hits = 0;
+  let sum = 0;
+  relevance.forEach((rel, i) => {
+    if (!rel) return;
+    hits += 1;
+    sum += hits / (i + 1);
+  });
+  return sum / total;
+}
+
+/** Ground-truth context recall: share of expected-answer facts found in context. */
+export function keyFactCoverage(expectedAnswer: string, contextText: string): number {
+  const expected = expectedAnswer.trim();
+  if (!expected) return 0;
+  const context = contextText.toLowerCase();
+  const nums = [...new Set((expected.match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[.,]$/, '')))];
+  const terms = [...new Set(tokenize(expected))];
+  const checks = [...nums.map((n) => context.includes(n)), ...terms.map((t) => context.includes(t))];
+  if (!checks.length) return 0;
+  return checks.filter(Boolean).length / checks.length;
+}
+
+/** Deterministic correctness fallback: token F1 blended with figure match. */
+export function answerCorrectnessHeuristic(expectedAnswer: string, answer: string): number | null {
+  if (!expectedAnswer.trim() || !answer.trim()) return null;
+  const exp = keyTerms(expectedAnswer);
+  const got = new Set(keyTerms(answer));
+  if (!exp.length) return null;
+  const hits = exp.filter((t) => got.has(t)).length;
+  const precision = hits / Math.max(1, got.size);
+  const recall = hits / exp.length;
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+  const expNums = [...new Set(expectedAnswer.match(/\d[\d,.]*/g) ?? [])].map((n) => n.replace(/[.,]$/, ''));
+  const ansNums = new Set((answer.match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[.,]$/, '')));
+  const numScore = expNums.length ? expNums.filter((n) => ansNums.has(n)).length / expNums.length : 1;
+  return Math.max(0, Math.min(1, 0.6 * f1 + 0.4 * numScore));
 }

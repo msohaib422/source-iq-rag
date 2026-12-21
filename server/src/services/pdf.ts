@@ -12,6 +12,8 @@ export interface ExtractedPdf {
   pageCount: number;
   /** Cumulative character offsets marking the start of each page. */
   pageBoundaries: number[];
+  /** Raw per-page text, in reading order. */
+  pages: string[];
 }
 
 export class PdfExtractionError extends Error {
@@ -81,5 +83,5 @@ export async function extractPdfText(buffer: Buffer): Promise<ExtractedPdf> {
     );
   }
 
-  return { text: combined, pageCount: totalPages, pageBoundaries };
+  return { text: combined, pageCount: totalPages, pageBoundaries, pages: pageTexts };
 }

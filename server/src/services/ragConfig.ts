@@ -7,15 +7,24 @@ export interface RagRuntimeConfig {
   maxRetries: number;
   correctThreshold: number;
   ambiguousThreshold: number;
+  /** Hybrid dense + lexical retrieval with RRF fusion. */
+  hybridEnabled: boolean;
+  /** Feature reranking after fusion. */
+  rerankEnabled: boolean;
+  /** Semantic LLM-as-judge evaluation (falls back to deterministic checks). */
+  llmJudgeEnabled: boolean;
 }
 
 let config: RagRuntimeConfig = {
-  selfRagEnabled: env.SELF_RAG_ENABLED ?? true,
-  cragEnabled: env.CRAG_ENABLED ?? true,
-  onlineEvalEnabled: env.RAG_ONLINE_EVAL ?? true,
-  maxRetries: env.RAG_MAX_RETRIES ?? 2,
-  correctThreshold: env.RAG_CORRECT_THRESHOLD ?? 0.35,
-  ambiguousThreshold: env.RAG_AMBIGUOUS_THRESHOLD ?? 0.2,
+  selfRagEnabled: env.SELF_RAG_ENABLED,
+  cragEnabled: env.CRAG_ENABLED,
+  onlineEvalEnabled: env.RAG_ONLINE_EVAL,
+  maxRetries: env.RAG_MAX_RETRIES,
+  correctThreshold: env.RAG_CORRECT_THRESHOLD,
+  ambiguousThreshold: env.RAG_AMBIGUOUS_THRESHOLD,
+  hybridEnabled: env.RAG_HYBRID_ENABLED,
+  rerankEnabled: env.RAG_RERANK_ENABLED,
+  llmJudgeEnabled: env.RAG_LLM_JUDGE,
 };
 
 export function getRagConfig(): RagRuntimeConfig {

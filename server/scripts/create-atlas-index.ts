@@ -65,8 +65,8 @@ function indexDefinition() {
   return {
     name: env.VECTOR_INDEX_NAME,
     type: 'vectorSearch',
-    // `userId` must be declared as a filter field so $vectorSearch can scope
-    // retrieval per account without pulling other users' chunks into the result.
+    // `userId` scopes retrieval per account; `documentId` lets a document-scoped
+    // chat push its selection INTO $vectorSearch instead of filtering after it.
     fields: [
       {
         type: 'vector',
@@ -75,6 +75,7 @@ function indexDefinition() {
         similarity: 'cosine',
       },
       { type: 'filter', path: 'userId' },
+      { type: 'filter', path: 'documentId' },
     ],
   };
 }
@@ -89,7 +90,7 @@ function printSummary(): void {
   console.log('  Path          embedding');
   console.log(`  Dimensions    ${env.EMBEDDING_DIMENSIONS}  (BAAI/bge-small-en-v1.5)`);
   console.log('  Similarity    cosine');
-  console.log('  Filter field  userId');
+  console.log('  Filter fields userId, documentId');
   console.log('');
 }
 
