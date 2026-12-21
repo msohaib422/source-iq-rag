@@ -3,9 +3,8 @@ import { SourceGlyph } from './icons';
 /**
  * The SourceIQ identity block.
  *
- * The mark and the wordmark always travel together: a square instrument mark,
- * a serif "Source" and a boxed mono "IQ". `compact` drops the descriptor line
- * for tight spots (mobile headers, the collapsed spine).
+ * An acid aperture mark, a tight grotesque wordmark and - where there is room
+ * - the product descriptor set in mono. `compact` drops the descriptor.
  */
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
@@ -17,7 +16,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
         <span className="brand-name">
           Source<span className="brand-iq">IQ</span>
         </span>
-        {compact ? null : <span className="brand-sub">Source intelligence</span>}
+        {compact ? null : <span className="brand-sub">Information field</span>}
       </span>
     </span>
   );

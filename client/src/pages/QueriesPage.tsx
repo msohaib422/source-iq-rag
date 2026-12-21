@@ -150,18 +150,20 @@ export function QueriesPage() {
   }
 
   return (
-    <div className="page queries-page">
+    <div className="page page-queries">
       <PageHeader
-        folio="03"
-        kicker="Inquiries / Review desk"
+        region="03"
+        label="Inquiries / Review desk"
         title="Queries"
-        subtitle="Chat questions the assistant could not answer from the indexed documents. Mark them as indexed once handled, or discard them."
+        lede="Chat questions the assistant could not answer from the indexed documents. Mark them as indexed once handled, or discard them."
       />
 
       {notice ? (
-        <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
+        <div className="page-notice">
+          <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
+            {notice.text}
+          </Alert>
+        </div>
       ) : null}
 
       {queries.loading ? (
@@ -175,17 +177,17 @@ export function QueriesPage() {
       ) : (
         <>
           <div className="queue-summary" aria-label="Query totals">
-            <div className="queue-figure">
+            <div className="queue-figure queue-figure-pending">
               <span className="queue-figure-label">Pending review</span>
               <span className="queue-figure-value">{counts?.pending ?? pending.length}</span>
               <span className="queue-figure-hint">Unanswered questions</span>
             </div>
-            <div className="queue-figure">
+            <div className="queue-figure queue-figure-indexed">
               <span className="queue-figure-label">Indexed</span>
               <span className="queue-figure-value">{counts?.indexed ?? indexed.length}</span>
               <span className="queue-figure-hint">Handled records</span>
             </div>
-            <div className="queue-figure">
+            <div className="queue-figure queue-figure-total">
               <span className="queue-figure-label">Total</span>
               <span className="queue-figure-value">{counts?.total ?? list.length}</span>
               <span className="queue-figure-hint">Collected inquiries</span>
@@ -231,11 +233,11 @@ export function QueriesPage() {
             </div>
           ) : null}
 
-          <div className="queries-grid">
+          <div className="queries-field">
             <section className="queue queue-pending">
               <div className="queue-head">
                 <div>
-                  <div className="panel-kicker">Awaiting review</div>
+                  <span className="coord tone-rose">Awaiting review</span>
                   <h2 className="queue-title">Pending</h2>
                 </div>
                 <span className="queue-count queue-count-pending" data-testid="pending-count">
@@ -272,7 +274,7 @@ export function QueriesPage() {
             <section className="queue queue-indexed">
               <div className="queue-head">
                 <div>
-                  <div className="panel-kicker">Handled</div>
+                  <span className="coord tone-green">Handled</span>
                   <h2 className="queue-title">Indexed</h2>
                 </div>
                 <span className="queue-count queue-count-indexed" data-testid="indexed-count">

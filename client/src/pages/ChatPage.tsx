@@ -63,6 +63,12 @@ function AnswerBody({ content }: { content: string }) {
   );
 }
 
+const STARTERS = [
+  'What does the library cover?',
+  'Summarise the main findings.',
+  'Which sources support the answer?',
+];
+
 export function ChatPage() {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -195,16 +201,17 @@ export function ChatPage() {
 
   const readyDocs = documents.data?.documents ?? [];
   const sourceCount = selectedDocumentIds.length;
+  const empty = messages.length === 0 && !sending;
 
   return (
-    <div className={`chat-page${isAdmin ? ' chat-with-scope' : ''}`}>
+    <div className={`chat-field page-chat ${isAdmin ? 'chat-admin' : 'chat-public'}`}>
       <div className="chat-column">
-        <header className="chat-intro">
-          <span className="chat-intro-label">
-            <span className="kicker-tick" aria-hidden="true" />
-            {isAdmin ? 'Reading room / 06' : 'Reading room / public'}
+        <h1 className="sr-only">Chat with the SourceIQ library</h1>
+        <header className="chat-coord">
+          <span className="coord">
+            {isAdmin ? '06 / Reading room' : '06 / Open reading room'}
           </span>
-          <span className="chat-intro-note">No history · each session starts fresh</span>
+          <span className="chat-coord-note">Each session starts fresh</span>
         </header>
 
         {error ? (
@@ -216,38 +223,52 @@ export function ChatPage() {
         ) : null}
 
         <div className="chat-messages" data-testid="chat-messages">
-          {messages.length === 0 && !sending ? (
-            <div className="chat-empty">
-              <p className="chat-empty-index" aria-hidden="true">
-                00 / Session
-              </p>
-              <h2 className="chat-empty-title">
+          {empty ? (
+            <div className="chat-invitation">
+              <span className="chat-watermark" aria-hidden="true">
+                00
+              </span>
+              <p className="chat-overline">Source intelligence / cited answers</p>
+              <h2 className="chat-title">
                 Ask <em>the source.</em>
               </h2>
-              <p className="chat-empty-hint">
+              <p className="chat-hint">
                 Answers are assembled from the indexed library and trace back to the passages they cite.
               </p>
-              <div className="chat-empty-lines" aria-hidden="true">
-                <span />
-                <span />
-                <span />
+              <div className="chat-starters" role="group" aria-label="Example questions">
+                {STARTERS.map((starter, i) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    className="chat-starter"
+                    onClick={() => setQuestion(starter)}
+                  >
+                    <span className="chat-starter-no" aria-hidden="true">
+                      {String(i + 1).padStart(2, '0')}
+                    </span>
+                    {starter}
+                  </button>
+                ))}
               </div>
             </div>
           ) : null}
 
           <div className="chat-thread">
-            {messages.map((message) => (
+            {messages.map((message, index) => (
               <article
                 key={message.id}
                 className={`turn turn-${message.role}`}
                 data-testid={`message-${message.role}`}
               >
-                <div className="turn-role">
-                  {message.role === 'user' ? 'Query' : 'SourceIQ · Response'}
+                <div className="turn-side">
+                  <span className="turn-no" aria-hidden="true">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span className="turn-kind">{message.role === 'user' ? 'Query' : 'Answer'}</span>
                 </div>
                 <div className="turn-body">
                   {message.role === 'user' ? (
-                    <div className="msg-content">{message.content}</div>
+                    <p className="turn-query">{message.content}</p>
                   ) : (
                     <>
                       <AnswerBody content={message.content} />
@@ -268,8 +289,13 @@ export function ChatPage() {
             ))}
 
             {streaming ? (
-              <article className="turn turn-assistant" data-testid="message-streaming">
-                <div className="turn-role">SourceIQ · Response</div>
+              <article className="turn turn-assistant turn-live" data-testid="message-streaming" aria-live="polite">
+                <div className="turn-side">
+                  <span className="turn-no" aria-hidden="true">
+                    {String(messages.length + 1).padStart(2, '0')}
+                  </span>
+                  <span className="turn-kind">Answer</span>
+                </div>
                 <div className="turn-body">
                   {streamingAnswer ? (
                     <>
@@ -294,14 +320,57 @@ export function ChatPage() {
           </div>
         </div>
 
-        <form className="composer" onSubmit={onSubmit}>
-          <div className="composer-frame">
-            <label className="composer-label" htmlFor="chat-question">
+        {isAdmin ? (
+          <section className="scope" aria-label="Retrieval scope">
+            <div className="scope-head">
+              <h2 className="scope-title">Scope</h2>
+              <span className="scope-count">
+                {sourceCount} / {readyDocs.length}
+              </span>
+              <span className="scope-note">Restrict retrieval to specific sources.</span>
+              {sourceCount > 0 ? (
+                <button type="button" className="scope-clear" onClick={() => setSelectedDocumentIds([])}>
+                  Clear scope
+                </button>
+              ) : null}
+            </div>
+            {documents.loading ? (
+              <div className="scope-loading">
+                <Spinner />
+              </div>
+            ) : readyDocs.length === 0 ? (
+              <p className="scope-empty">No indexed documents yet. Upload a PDF first.</p>
+            ) : (
+              <div className="scope-chips">
+                {readyDocs.map((doc) => (
+                  <label key={doc.id} className="scope-chip">
+                    <input
+                      type="checkbox"
+                      checked={selectedDocumentIds.includes(doc.id)}
+                      onChange={() => toggleDocument(doc.id)}
+                      aria-label={doc.title}
+                    />
+                    <span className="scope-kind" aria-hidden="true">
+                      {doc.sourceType === 'website' ? 'WEB' : 'PDF'}
+                    </span>
+                    <span className="scope-doc truncate" title={doc.title}>
+                      {doc.title}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        <form className="ask" onSubmit={onSubmit}>
+          <div className="ask-frame">
+            <label className="ask-label" htmlFor="chat-question">
               Query
             </label>
             <textarea
               id="chat-question"
-              className="composer-input"
+              className="ask-input"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
@@ -317,75 +386,40 @@ export function ChatPage() {
               disabled={sending}
             />
             {sending ? (
-              <button type="button" className="btn btn-danger composer-btn" onClick={() => abortRef.current?.abort()}>
-                <StopIcon /> Stop
+              <button
+                type="button"
+                className="ask-send ask-stop"
+                onClick={() => abortRef.current?.abort()}
+                aria-label="Stop"
+                title="Stop"
+              >
+                <StopIcon />
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary composer-btn" disabled={question.trim().length === 0}>
-                <SendIcon /> Send
+              <button
+                type="submit"
+                className="ask-send"
+                disabled={question.trim().length === 0}
+                aria-label="Send"
+                title="Send"
+              >
+                <SendIcon />
               </button>
             )}
           </div>
-          <div className="composer-meta" aria-hidden="true">
+          <div className="ask-meta">
             <span>
               <kbd>Enter</kbd> send
             </span>
             <span>
               <kbd>Shift</kbd> + <kbd>Enter</kbd> new line
             </span>
-            <span className="composer-scope-note">
+            <span className="ask-scope-note">
               {sourceCount > 0 ? `${sourceCount} sources in scope` : 'Whole library in scope'}
             </span>
           </div>
         </form>
       </div>
-
-      {isAdmin ? (
-        <aside className="scope-rail" aria-label="Retrieval scope">
-          <div className="scope-head">
-            <h2 className="scope-title">Scope</h2>
-            <span className="scope-count-label">
-              {sourceCount} / {readyDocs.length}
-            </span>
-          </div>
-          <p className="scope-note">
-            Restrict retrieval to specific sources. With nothing selected, the whole library is searched.
-          </p>
-
-          {documents.loading ? (
-            <div className="scope-loading">
-              <Spinner />
-            </div>
-          ) : readyDocs.length === 0 ? (
-            <p className="scope-empty">No indexed documents yet. Upload a PDF first.</p>
-          ) : (
-            <div className="scope-list">
-              {readyDocs.map((doc) => (
-                <label key={doc.id} className="scope-option">
-                  <input
-                    type="checkbox"
-                    checked={selectedDocumentIds.includes(doc.id)}
-                    onChange={() => toggleDocument(doc.id)}
-                    aria-label={doc.title}
-                  />
-                  <span className="scope-kind" aria-hidden="true">
-                    {doc.sourceType === 'website' ? 'WEB' : 'PDF'}
-                  </span>
-                  <span className="scope-title truncate" title={doc.title}>
-                    {doc.title}
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-
-          {sourceCount > 0 ? (
-            <button type="button" className="btn btn-sm scope-clear" onClick={() => setSelectedDocumentIds([])}>
-              Clear scope
-            </button>
-          ) : null}
-        </aside>
-      ) : null}
     </div>
   );
 }

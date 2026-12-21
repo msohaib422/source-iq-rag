@@ -20,66 +20,66 @@ export function CitationList({
   return (
     <div className="citations" data-testid="citations">
       <div className="citations-head">
-        <span className="citations-title">Sources</span>
+        <span className="citations-title">Evidence</span>
         <span className="citations-count">{citations.length} passages</span>
       </div>
-      {citations.map((citation, index) => (
-        <div className="citation" key={citation.chunkId} data-testid="citation">
-          <div className="citation-rail">
+      <ol className="citation-list">
+        {citations.map((citation, index) => (
+          <li className="citation" key={citation.chunkId} data-testid="citation">
             <span className="citation-index" aria-hidden="true">
               {ordinal(index + 1)}
             </span>
-            {showDiagnostics ? (
-              <span className="citation-score" title="Cosine similarity against the query">
-                {citation.score.toFixed(3)}
-              </span>
-            ) : null}
-          </div>
-          <div className="citation-main">
-            <div className="citation-head">
-              <span className="citation-title">{citation.documentTitle}</span>
-              {citation.page ? <span className="badge">p. {citation.page}</span> : null}
-              {citation.pageUrl ? (
-                <a
-                  className="badge"
-                  href={citation.pageUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={citation.pageUrl}
-                >
-                  {shortUrl(citation.pageUrl)}
-                </a>
-              ) : null}
-              <span className="badge">chunk {citation.ordinal + 1}</span>
-            </div>
-            <div className="citation-snippet">{citation.snippet}</div>
-            <div className="citation-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => void copy(citation.snippet, citation.chunkId)}
-              >
-                {copied === citation.chunkId ? (
-                  <>
-                    <CheckIcon /> Copied
-                  </>
-                ) : (
-                  'Copy'
-                )}
-              </button>
-              {onOpenDocument ? (
+            <div className="citation-main">
+              <div className="citation-head">
+                <span className="citation-title">{citation.documentTitle}</span>
+                {citation.page ? <span className="badge">p. {citation.page}</span> : null}
+                {citation.pageUrl ? (
+                  <a
+                    className="badge"
+                    href={citation.pageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={citation.pageUrl}
+                  >
+                    {shortUrl(citation.pageUrl)}
+                  </a>
+                ) : null}
+                <span className="badge">chunk {citation.ordinal + 1}</span>
+                {showDiagnostics ? (
+                  <span className="citation-score" title="Cosine similarity against the query">
+                    {citation.score.toFixed(3)}
+                  </span>
+                ) : null}
+              </div>
+              <div className="citation-snippet">{citation.snippet}</div>
+              <div className="citation-actions">
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => onOpenDocument(citation.documentId, citation.chunkId)}
+                  onClick={() => void copy(citation.snippet, citation.chunkId)}
                 >
-                  Open in document
+                  {copied === citation.chunkId ? (
+                    <>
+                      <CheckIcon /> Copied
+                    </>
+                  ) : (
+                    'Copy'
+                  )}
                 </button>
-              ) : null}
+                {onOpenDocument ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => onOpenDocument(citation.documentId, citation.chunkId)}
+                  >
+                    Open in document
+                  </button>
+                ) : null}
+              </div>
             </div>
-          </div>
-        </div>
-      ))}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

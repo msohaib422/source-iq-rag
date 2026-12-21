@@ -38,7 +38,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="auth-page">
+    <div className="auth">
       <section className="auth-plate" aria-label="SourceIQ">
         <div className="auth-plate-top">
           <Brand />
@@ -46,10 +46,7 @@ export function LoginPage() {
         </div>
 
         <div className="auth-statement">
-          <p className="auth-overline">
-            <span className="kicker-tick" aria-hidden="true" />
-            Source intelligence
-          </p>
+          <p className="auth-overline">Source intelligence</p>
           <p className="auth-line">
             Every answer
             <br />
@@ -59,9 +56,12 @@ export function LoginPage() {
           </p>
           <p className="auth-lede">
             SourceIQ turns a document library into an answerable knowledge base: local embeddings, cited
-            retrieval and a desk built for inspection.
+            retrieval and a field built for inspection.
           </p>
         </div>
+
+        <span className="auth-block" aria-hidden="true" />
+        <span className="auth-rule" aria-hidden="true" />
 
         <div className="auth-plate-foot">
           <span>bge-small-en-v1.5</span>
@@ -92,10 +92,7 @@ export function LoginPage() {
 
         <div className="auth-card">
           <div className="auth-head">
-            <div className="page-kicker">
-              <span className="kicker-tick" aria-hidden="true" />
-              Sign in
-            </div>
+            <span className="coord tone-orange">Sign in / Admin</span>
             <h1 className="auth-title">Admin access</h1>
             <p className="auth-sub">Manage the library, inspect chunks and read the system diagnostics.</p>
           </div>
@@ -143,13 +140,11 @@ export function LoginPage() {
             </button>
           </form>
 
-          <p className="auth-foot">
-            Public chat is open. Administrative routes are guarded server-side.
-          </p>
+          <p className="auth-foot">Public chat is open. Administrative routes are guarded server-side.</p>
         </div>
 
         <div className="auth-access-foot">
-          <span>SourceIQ / Field station</span>
+          <span>SourceIQ / Information field</span>
           <span>Local embeddings · Atlas vector search</span>
         </div>
       </section>

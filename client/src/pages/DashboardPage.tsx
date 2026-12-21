@@ -1,44 +1,37 @@
 import { Link } from 'react-router-dom';
-import type { ReactNode } from 'react';
 import { api } from '../api/client';
 import { Alert } from '../components/Alert';
 import { PageHeader } from '../components/PageHeader';
-import { ArrowRightIcon, BookIcon, ChatIcon, DocumentIcon, EvalIcon, InboxIcon, LayersIcon } from '../components/icons';
+import { ArrowRightIcon, ChatIcon, DocumentIcon, EvalIcon, InboxIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAsync } from '../hooks';
 import { useAuth } from '../context/AuthContext';
 import { formatDate, plural } from '../lib/format';
 
-/** One figure in the workspace ledger. */
+/** One figure in the workspace ledger - a measured cell, not a card. */
 function LedgerCell({
   value,
   label,
   hint,
-  icon,
   code,
+  tone,
 }: {
   value: string | number;
   label: string;
   hint?: string;
-  icon: ReactNode;
   code: string;
+  tone: string;
 }) {
-  const tight = String(value).length >= 5;
   return (
-    <div className="stat-card">
+    <div className={`stat-card ${tone}`}>
       <div className="stat-top">
-        <span className="stat-label">
-          <span className="stat-ico" aria-hidden="true">
-            {icon}
-          </span>
-          {label}
-        </span>
+        <span className="stat-label">{label}</span>
         <span className="stat-code" aria-hidden="true">
           {code}
         </span>
       </div>
-      <span className={`stat-value${tight ? ' stat-value-tight' : ''}`}>{value}</span>
+      <span className="stat-value">{value}</span>
       <span className="stat-hint">{hint ?? ''}</span>
     </div>
   );
@@ -57,15 +50,23 @@ export function DashboardPage() {
   const firstName = user?.name?.split(' ')[0];
 
   return (
-    <div className="page dashboard-page">
+    <div className="page page-dashboard">
       <PageHeader
-        folio="01"
-        kicker="Workspace / Overview"
-        title={<>Welcome back{firstName ? `, ${firstName}` : ''}</>}
-        subtitle="The knowledge base, its index and the questions still waiting for review."
+        region="01"
+        label="Workspace / Overview"
+        title={
+          <>
+            Welcome back{firstName ? (
+              <>
+                , <em className="title-accent">{firstName}</em>
+              </>
+            ) : null}
+          </>
+        }
+        lede="The knowledge base, its index and the questions still waiting for review."
         actions={
           <>
-            <Link to="/chat" className="btn btn-ghost">
+            <Link to="/chat" className="btn">
               Open chat
             </Link>
             {user ? (
@@ -92,60 +93,57 @@ export function DashboardPage() {
           {stats.error}
         </Alert>
       ) : (
-        <section className="stat-grid dashboard-ledger" aria-label="Workspace ledger">
+        <section className="ledger" aria-label="Workspace ledger">
           <LedgerCell
             value={stats.data?.documents ?? 0}
             label="Documents"
             hint={`${stats.data?.ready ?? 0} indexed · ${stats.data?.failed ?? 0} failed`}
-            icon={<DocumentIcon />}
             code="M·01"
+            tone="tone-green"
           />
           <LedgerCell
             value={stats.data?.chunks ?? 0}
             label="Indexed chunks"
             hint="384-dim vectors"
-            icon={<LayersIcon />}
             code="M·02"
+            tone="tone-blue"
           />
           <LedgerCell
             value={stats.data?.pages ?? 0}
             label="Pages"
             hint="Extracted text"
-            icon={<BookIcon />}
             code="M·03"
+            tone="tone-amber"
           />
-          <Link to="/admin/queries" className="stat-card">
+          <Link to="/admin/queries" className="stat-card stat-link tone-rose">
             <div className="stat-top">
-              <span className="stat-label">
-                <span className="stat-ico" aria-hidden="true">
-                  <InboxIcon />
-                </span>
-                Queries
-              </span>
+              <span className="stat-label">Queries</span>
               <span className="stat-code" aria-hidden="true">
                 M·04
               </span>
             </div>
             <span className="stat-value">{stats.data?.queries ?? 0}</span>
             <span className="stat-hint">Unanswered, pending review</span>
+            <span className="stat-go" aria-hidden="true">
+              <ArrowRightIcon />
+            </span>
           </Link>
         </section>
       )}
 
-      <div className="dash-grid">
-        <section className="panel dash-recent">
-          <div className="panel-head">
+      <div className="dash-field">
+        <section className="recent" aria-label="Recent acquisitions">
+          <div className="block-head">
             <div>
-              <div className="panel-kicker">Source material</div>
-              <h2 className="panel-title">Recent acquisitions</h2>
-              <p className="section-sub">The latest files and crawls added to the library.</p>
+              <span className="coord tone-green">Source material</span>
+              <h2 className="block-title">Recent acquisitions</h2>
             </div>
             <Link to="/admin/documents" className="text-link">
               View all <ArrowRightIcon />
             </Link>
           </div>
 
-          <div className="panel-body panel-body-flush">
+          <div className="recent-body">
             {docs.loading ? (
               <div className="center-state">
                 <Spinner />
@@ -166,11 +164,11 @@ export function DashboardPage() {
             ) : (
               <div className="doc-list">
                 {recent.map((doc, index) => (
-                  <Link key={doc.id} to={`/admin/documents/${doc.id}`} className="doc-row">
+                  <Link key={doc.id} to={`/admin/documents/${doc.id}`} className="doc-line">
                     <span className="doc-ordinal" aria-hidden="true">
                       {String(index + 1).padStart(2, '0')}
                     </span>
-                    <span className={`doc-icon doc-icon-${doc.sourceType === 'website' ? 'web' : 'pdf'}`}>
+                    <span className={`doc-type ${doc.sourceType === 'website' ? 'doc-type-web' : 'doc-type-pdf'}`}>
                       {doc.sourceType === 'website' ? 'WEB' : 'PDF'}
                     </span>
                     <span className="doc-info">
@@ -182,7 +180,7 @@ export function DashboardPage() {
                       </span>
                     </span>
                     <StatusBadge status={doc.status} />
-                    <span className="doc-row-go" aria-hidden="true">
+                    <span className="doc-go" aria-hidden="true">
                       <ArrowRightIcon />
                     </span>
                   </Link>
@@ -193,35 +191,35 @@ export function DashboardPage() {
         </section>
 
         <aside className="dash-aside">
-          <nav className="desk-index" aria-label="Desk index">
-            <h2 className="aside-title">Desk index</h2>
-            <Link to="/chat" className="desk-link">
-              <span className="desk-link-index" aria-hidden="true">
-                01
+          <nav className="field-index" aria-label="Field index">
+            <span className="coord">Field index</span>
+            <Link to="/chat" className="field-link tone-orange">
+              <span className="field-no" aria-hidden="true">
+                06
               </span>
-              <span className="desk-link-text">
-                <span className="desk-link-title">Chat</span>
-                <span className="desk-link-sub">Ask the knowledge base</span>
+              <span className="field-text">
+                <span className="field-title">Chat</span>
+                <span className="field-sub">Ask the knowledge base</span>
               </span>
               <ChatIcon />
             </Link>
-            <Link to="/admin/queries" className="desk-link">
-              <span className="desk-link-index" aria-hidden="true">
-                02
+            <Link to="/admin/queries" className="field-link tone-rose">
+              <span className="field-no" aria-hidden="true">
+                03
               </span>
-              <span className="desk-link-text">
-                <span className="desk-link-title">Queries</span>
-                <span className="desk-link-sub">{stats.data?.queries ?? 0} awaiting review</span>
+              <span className="field-text">
+                <span className="field-title">Queries</span>
+                <span className="field-sub">{stats.data?.queries ?? 0} awaiting review</span>
               </span>
               <InboxIcon />
             </Link>
-            <Link to="/admin/evaluations" className="desk-link">
-              <span className="desk-link-index" aria-hidden="true">
-                03
+            <Link to="/admin/evaluations" className="field-link tone-blue">
+              <span className="field-no" aria-hidden="true">
+                04
               </span>
-              <span className="desk-link-text">
-                <span className="desk-link-title">Evaluation</span>
-                <span className="desk-link-sub">Retrieval quality and faithfulness</span>
+              <span className="field-text">
+                <span className="field-title">Evaluation</span>
+                <span className="field-sub">Retrieval quality & faithfulness</span>
               </span>
               <EvalIcon />
             </Link>
@@ -229,10 +227,7 @@ export function DashboardPage() {
 
           <section className="signature" aria-label="Instrument signature">
             <div className="signature-head">
-              <span className="signal-line">
-                <span className={`signal-dot${embedding?.loaded ? ' live' : ''}`} aria-hidden="true" />
-                <span className="signal-title">Embedding desk</span>
-              </span>
+              <span className="signature-title">Embedding desk</span>
               <span className="signature-code">ONNX / LOCAL</span>
             </div>
             <p className="signature-model">{embedding?.expectedModel ?? 'BAAI/bge-small-en-v1.5'}</p>

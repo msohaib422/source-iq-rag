@@ -6,7 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ArrowRightIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAsync } from '../hooks';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, formatMs } from '../lib/format';
 
 function num(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '—';
@@ -57,12 +57,12 @@ export function EvaluationPage() {
   const s = stats.data?.stats;
 
   return (
-    <div className="page evaluation-page">
+    <div className="page page-evaluation">
       <PageHeader
-        folio="04"
-        kicker="Quality / RAG evaluation"
+        region="04"
+        label="Quality / RAG evaluation"
         title="Evaluation"
-        subtitle="Retrieval quality, faithfulness and Self-RAG / CRAG activity across evaluated queries."
+        lede="Retrieval quality, faithfulness and Self-RAG / CRAG activity across evaluated queries."
       />
 
       {stats.error ? (
@@ -78,12 +78,19 @@ export function EvaluationPage() {
       ) : s ? (
         <section className="calibration" aria-label="Quality matrix">
           <div className="calibration-lead">
-            <div className="panel-kicker">Quality matrix</div>
-            <h2 className="calibration-title">Averages across the desk</h2>
+            <span className="calibration-kicker">Quality matrix</span>
+            <h2 className="calibration-title">
+              Averages
+              <br />
+              across the field
+            </h2>
             <p className="calibration-total">
               <span>{s.total}</span> evaluated queries
             </p>
             <span className="calibration-stamp">Live from the RAG pipeline</span>
+            <span className="calibration-marker" aria-hidden="true">
+              ◇
+            </span>
           </div>
           <div className="calibration-metrics">
             <MetricRow
@@ -120,7 +127,7 @@ export function EvaluationPage() {
             />
             <MetricRow
               label="Average latency"
-              value={s.avgLatencyMs ? Math.round(s.avgLatencyMs) + ' ms' : '—'}
+              value={formatMs(s.avgLatencyMs)}
               hint="Processing time"
             />
             <MetricRow
@@ -129,7 +136,7 @@ export function EvaluationPage() {
               hint="Self-RAG retries"
             />
             <MetricRow
-              label="Retrieval context recall"
+              label="Context recall"
               value={num(s.avgContextRecall)}
               hint="Relevant context found"
               ratio={s.avgContextRecall}
@@ -141,9 +148,8 @@ export function EvaluationPage() {
       <section className="evaluation-log" aria-label="Evaluation history">
         <div className="evaluation-log-head">
           <div>
-            <div className="panel-kicker">Evaluation log</div>
+            <span className="coord tone-blue">Evaluation log</span>
             <h2 className="evaluation-log-title">History</h2>
-            <p className="section-sub">Recent evaluated queries, newest first.</p>
           </div>
           <div className="segmented" role="group" aria-label="Filter evaluations by mode">
             {(['all', 'online', 'offline'] as const).map((m) => (
@@ -166,7 +172,7 @@ export function EvaluationPage() {
               <Spinner />
             </div>
           ) : list.error ? (
-            <div className="panel-pad">
+            <div className="evaluation-pad">
               <Alert tone="error" title="Could not load history">
                 {list.error}
               </Alert>
@@ -182,8 +188,8 @@ export function EvaluationPage() {
                 <thead>
                   <tr>
                     <th>Question</th>
-                    <th className="num">Faithfulness</th>
-                    <th className="num">Relevancy</th>
+                    <th className="num">Faith.</th>
+                    <th className="num">Relev.</th>
                     <th>Quality</th>
                     <th>Mode</th>
                     <th>Date</th>

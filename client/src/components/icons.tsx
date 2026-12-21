@@ -27,15 +27,15 @@ function IconBase({ d, children, fill = false }: { d?: string; children?: ReactN
 
 /* ------------------------------------------------------------- the mark -- */
 /**
- * SourceIQ's mark: source lines converging into a single node. It reads as
- * "many documents in, one grounded answer out" and stays legible at 16px.
+ * SourceIQ's mark: an aperture of four corner brackets around a solid
+ * diamond - a source point held in focus. Geometric, legible at 16px, and
+ * built from the same square language as the rest of the interface.
  */
 export function SourceGlyph() {
   return (
     <IconBase>
-      <path d="M3 6h7l3.2 6M3 12h10.2M3 18h7l3.2-6" />
-      <circle cx="18" cy="12" r="3.1" />
-      <circle cx="18" cy="12" r="0.7" fill="currentColor" stroke="none" />
+      <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+      <path d="M12 7.6 16.4 12 12 16.4 7.6 12z" fill="currentColor" stroke="none" />
     </IconBase>
   );
 }

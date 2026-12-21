@@ -107,10 +107,10 @@ export function DocumentDetailPage() {
   }
 
   return (
-    <div className="page dossier-page">
+    <div className="page page-dossier">
       <PageHeader
-        folio="02"
-        kicker="Library / Document dossier"
+        region="02"
+        label="Library / Document dossier"
         back={
           <Link to="/admin/documents" className="back-link">
             <ArrowLeftIcon /> Documents
@@ -140,7 +140,7 @@ export function DocumentDetailPage() {
             </div>
           ) : null
         }
-        subtitle={
+        lede={
           <>
             {document_.websiteUrl ? (
               <a href={document_.websiteUrl} target="_blank" rel="noopener noreferrer" className="inline-link mono">
@@ -180,52 +180,111 @@ export function DocumentDetailPage() {
       />
 
       {highlightChunkId ? (
-        <Alert tone="info" title="Cited passage">
-          Highlighting the chunk that backed an answer.{' '}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete('chunk');
-              setSearchParams(next, { replace: true });
-            }}
-          >
-            Clear
-          </button>
-        </Alert>
+        <div className="page-notice">
+          <Alert tone="info" title="Cited passage">
+            Highlighting the chunk that backed an answer.{' '}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                const next = new URLSearchParams(searchParams);
+                next.delete('chunk');
+                setSearchParams(next, { replace: true });
+              }}
+            >
+              Clear
+            </button>
+          </Alert>
+        </div>
       ) : null}
 
       {error ? (
-        <Alert tone="error" onDismiss={() => setError(null)}>
-          {error}
-        </Alert>
+        <div className="page-notice">
+          <Alert tone="error" onDismiss={() => setError(null)}>
+            {error}
+          </Alert>
+        </div>
       ) : null}
       {notice ? (
-        <Alert tone="success" onDismiss={() => setNotice(null)}>
-          {notice}
-        </Alert>
+        <div className="page-notice">
+          <Alert tone="success" onDismiss={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        </div>
       ) : null}
       {document_.status === 'failed' ? (
-        <Alert tone="error" title="This document failed to index">
-          {document_.error ?? 'Unknown error.'}{' '}
-          {document_.sourceType === 'website'
-            ? 'Delete it and crawl the website again.'
-            : 'Delete it and re-upload a text-based PDF.'}
-        </Alert>
+        <div className="page-notice">
+          <Alert tone="error" title="This document failed to index">
+            {document_.error ?? 'Unknown error.'}{' '}
+            {document_.sourceType === 'website'
+              ? 'Delete it and crawl the website again.'
+              : 'Delete it and re-upload a text-based PDF.'}
+          </Alert>
+        </div>
       ) : null}
       {document_.status === 'ready' && document_.crawl?.failedDetail ? (
-        <Alert tone="warning" title="Some pages were skipped">
-          {document_.crawl.failedDetail}
-        </Alert>
+        <div className="page-notice">
+          <Alert tone="warning" title="Some pages were skipped">
+            {document_.crawl.failedDetail}
+          </Alert>
+        </div>
       ) : null}
 
-      <div className="dossier-grid">
-        <section className="dossier-main" aria-label="Document chunks">
+      <div className="dossier">
+        <aside className="dossier-record">
+          <div className="record-head">
+            <span className="coord tone-green">Record</span>
+            <span className="record-code">DOC / 02</span>
+          </div>
+          <dl className="fact-list">
+            <div className="fact">
+              <dt>State</dt>
+              <dd>
+                <StatusBadge status={document_.status} />
+              </dd>
+            </div>
+            <div className="fact">
+              <dt>Source</dt>
+              <dd>{document_.sourceType === 'website' ? 'Website crawl' : 'PDF upload'}</dd>
+            </div>
+            <div className="fact">
+              <dt>Pages</dt>
+              <dd className="mono">{document_.pageCount}</dd>
+            </div>
+            <div className="fact">
+              <dt>Chunks</dt>
+              <dd className="mono">{total}</dd>
+            </div>
+            <div className="fact">
+              <dt>Size</dt>
+              <dd className="mono">{formatBytes(document_.sizeBytes)}</dd>
+            </div>
+            <div className="fact">
+              <dt>Characters</dt>
+              <dd className="mono">
+                {typeof document_.charCount === 'number' ? document_.charCount.toLocaleString() : '—'}
+              </dd>
+            </div>
+            <div className="fact">
+              <dt>Added</dt>
+              <dd className="mono">{formatDate(document_.createdAt)}</dd>
+            </div>
+            <div className="fact">
+              <dt>Updated</dt>
+              <dd className="mono">{formatDate(document_.updatedAt)}</dd>
+            </div>
+          </dl>
+          <div className="record-note">
+            <span className="signal-square" aria-hidden="true" />
+            <span>Embedding desk · bge-small-en-v1.5 · 384 dims</span>
+          </div>
+        </aside>
+
+        <section className="dossier-chunks" aria-label="Document chunks">
           <div className="dossier-bar">
             <div className="dossier-bar-title">
-              <span className="panel-kicker">Vector register</span>
-              <h2 className="dossier-heading">Chunks</h2>
+              <span className="coord tone-green">Vector register</span>
+              <h2>Chunks</h2>
             </div>
             {totalPages > 1 ? (
               <div className="pager">
@@ -279,57 +338,6 @@ export function DocumentDetailPage() {
             </div>
           )}
         </section>
-
-        <aside className="dossier-side">
-          <section className="record-panel" aria-label="Document record">
-            <div className="aside-head">
-              <h2 className="aside-title">Record</h2>
-              <span className="aside-code">DOC / 02</span>
-            </div>
-            <dl className="fact-list">
-              <div className="fact">
-                <dt>State</dt>
-                <dd>
-                  <StatusBadge status={document_.status} />
-                </dd>
-              </div>
-              <div className="fact">
-                <dt>Source</dt>
-                <dd>{document_.sourceType === 'website' ? 'Website crawl' : 'PDF upload'}</dd>
-              </div>
-              <div className="fact">
-                <dt>Pages</dt>
-                <dd className="mono">{document_.pageCount}</dd>
-              </div>
-              <div className="fact">
-                <dt>Chunks</dt>
-                <dd className="mono">{total}</dd>
-              </div>
-              <div className="fact">
-                <dt>Size</dt>
-                <dd className="mono">{formatBytes(document_.sizeBytes)}</dd>
-              </div>
-              <div className="fact">
-                <dt>Characters</dt>
-                <dd className="mono">
-                  {typeof document_.charCount === 'number' ? document_.charCount.toLocaleString() : '—'}
-                </dd>
-              </div>
-              <div className="fact">
-                <dt>Added</dt>
-                <dd className="mono">{formatDate(document_.createdAt)}</dd>
-              </div>
-              <div className="fact">
-                <dt>Updated</dt>
-                <dd className="mono">{formatDate(document_.updatedAt)}</dd>
-              </div>
-            </dl>
-            <div className="fact-note">
-              <span className="signal-dot" aria-hidden="true" />
-              <span>Embedding desk · bge-small-en-v1.5 · 384 dims</span>
-            </div>
-          </section>
-        </aside>
       </div>
     </div>
   );

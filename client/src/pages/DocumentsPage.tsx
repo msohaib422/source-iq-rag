@@ -175,12 +175,12 @@ export function DocumentsPage() {
   const allSelected = list.length > 0 && list.every((d) => selected.has(d.id));
 
   return (
-    <div className="page documents-page">
+    <div className="page page-library">
       <PageHeader
-        folio="02"
-        kicker="Library / Source material"
+        region="02"
+        label="Library / Source material"
         title="Documents"
-        subtitle={
+        lede={
           documents.loading
             ? 'Loading the library…'
             : `${plural(list.length, 'document')} · ${plural(totalChunks, 'indexed chunk')}`
@@ -188,19 +188,21 @@ export function DocumentsPage() {
       />
 
       {notice ? (
-        <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
-          {notice.text}
-        </Alert>
+        <div className="page-notice">
+          <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
+            {notice.text}
+          </Alert>
+        </div>
       ) : null}
 
       {isAdmin ? (
-        <section className="intake-desk" aria-label="Add source material">
+        <section className="intake" aria-label="Add source material">
           <div className="intake-head">
-            <span className="intake-title">Intake</span>
+            <span className="coord tone-green">Intake</span>
             <span className="intake-note">PDF · 25 MB max / Web · Firecrawl</span>
           </div>
           <div className="intake-grid">
-            <div className="intake-slot">
+            <div className="intake-slot intake-slot-pdf">
               <div className="intake-slot-head">
                 <span className="intake-index" aria-hidden="true">
                   01
@@ -213,7 +215,7 @@ export function DocumentsPage() {
               <UploadZone onUploaded={onUploaded} />
             </div>
 
-            <div className="intake-slot">
+            <div className="intake-slot intake-slot-web">
               <div className="intake-slot-head">
                 <span className="intake-index" aria-hidden="true">
                   02
@@ -235,13 +237,13 @@ export function DocumentsPage() {
         </section>
       ) : null}
 
-      <section className="panel registry">
-        <div className="panel-head registry-head">
-          <div>
-            <div className="panel-kicker">Library index</div>
-            <h2 className="panel-title">All sources</h2>
+      <section className="register" aria-label="Library index">
+        <div className="register-head">
+          <div className="register-title">
+            <span className="coord tone-green">Library index</span>
+            <h2>All sources</h2>
           </div>
-          <div className="registry-tools">
+          <div className="register-tools">
             <div className="segmented" role="group" aria-label="Filter documents by status">
               {FILTERS.map((filter) => (
                 <button
@@ -308,13 +310,13 @@ export function DocumentsPage() {
           </div>
         ) : null}
 
-        <div className="panel-body panel-body-flush">
+        <div className="register-body">
           {documents.loading ? (
             <div className="center-state">
               <Spinner size="lg" />
             </div>
           ) : documents.error ? (
-            <div className="panel-pad">
+            <div className="register-pad">
               <Alert tone="error" title="Could not load documents">
                 {documents.error}
               </Alert>
@@ -338,7 +340,7 @@ export function DocumentsPage() {
           ) : (
             <>
               {isAdmin ? (
-                <div className="register-head" aria-hidden="true">
+                <div className="register-cols" aria-hidden="true">
                   <span />
                   <span>Type</span>
                   <span>Document</span>
@@ -346,7 +348,7 @@ export function DocumentsPage() {
                   <span>Actions</span>
                 </div>
               ) : null}
-              <div className="doc-list" data-testid="document-list">
+              <div className="doc-list register-list" data-testid="document-list">
                 {list.map((doc) => (
                   <div className={`doc-row${isAdmin ? ' register-row' : ''}`} key={doc.id} data-testid="document-row">
                     {isAdmin ? (
@@ -359,7 +361,7 @@ export function DocumentsPage() {
                         data-testid="document-select"
                       />
                     ) : null}
-                    <span className={`doc-icon doc-icon-${doc.sourceType === 'website' ? 'web' : 'pdf'}`}>
+                    <span className={`doc-type ${doc.sourceType === 'website' ? 'doc-type-web' : 'doc-type-pdf'}`}>
                       {doc.sourceType === 'website' ? 'WEB' : 'PDF'}
                     </span>
                     <span className="doc-info">

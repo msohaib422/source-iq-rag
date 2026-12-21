@@ -130,12 +130,12 @@ export function SettingsPage() {
   const monogram = initials(user?.name, user?.email);
 
   return (
-    <div className="page settings-page">
+    <div className="page page-settings">
       <PageHeader
-        folio="05"
-        kicker="Preferences / Account"
+        region="05"
+        label="Preferences / Account"
         title="Settings"
-        subtitle="Manage your profile, password and the appearance of the desk."
+        lede="Manage your profile, password and the appearance of the field."
       />
 
       <div className="control-grid">
@@ -146,9 +146,9 @@ export function SettingsPage() {
                 01
               </span>
               <div>
-                <div className="panel-kicker">
+                <span className="coord tone-amber">
                   <PaletteIcon /> Appearance
-                </div>
+                </span>
                 <h2 className="control-title">Theme</h2>
               </div>
             </div>
@@ -169,7 +169,7 @@ export function SettingsPage() {
                     <span className="theme-option-title">
                       <SunIcon /> Light
                     </span>
-                    <span className="theme-option-sub">Warm paper, ink type</span>
+                    <span className="theme-option-sub">Bone paper, ink type</span>
                   </span>
                   <span className="theme-option-state" aria-hidden="true">
                     {theme === 'light' ? '●' : '○'}
@@ -190,7 +190,7 @@ export function SettingsPage() {
                     <span className="theme-option-title">
                       <MoonIcon /> Dark
                     </span>
-                    <span className="theme-option-sub">Night reading room</span>
+                    <span className="theme-option-sub">Carbon ground, signal colour</span>
                   </span>
                   <span className="theme-option-state" aria-hidden="true">
                     {theme === 'dark' ? '●' : '○'}
@@ -206,9 +206,9 @@ export function SettingsPage() {
                 02
               </span>
               <div>
-                <div className="panel-kicker">
+                <span className="coord tone-amber">
                   <UserIcon /> Profile
-                </div>
+                </span>
                 <h2 className="control-title">Admin profile</h2>
               </div>
             </div>
@@ -262,9 +262,9 @@ export function SettingsPage() {
                 03
               </span>
               <div>
-                <div className="panel-kicker">
+                <span className="coord tone-amber">
                   <KeyIcon /> Security
-                </div>
+                </span>
                 <h2 className="control-title">Change password</h2>
               </div>
             </div>
@@ -321,13 +321,10 @@ export function SettingsPage() {
         </div>
 
         <aside className="control-aside">
-          <section className="signature session-plate" aria-label="Session identity">
-            <div className="signature-head">
-              <span className="signal-line">
-                <span className="signal-dot live" aria-hidden="true" />
-                <span className="signal-title">Session</span>
-              </span>
-              <span className="signature-code">ADMIN</span>
+          <section className="session-plate" aria-label="Session identity">
+            <div className="session-plate-head">
+              <span className="coord">Session</span>
+              <span className="session-plate-code">ADMIN</span>
             </div>
             <span className="session-monogram" aria-hidden="true">
               {monogram}
@@ -337,7 +334,7 @@ export function SettingsPage() {
             <span className="badge badge-indexed session-role">
               {user?.role === 'admin' ? 'Administrator' : 'Member'}
             </span>
-            <dl className="signature-facts">
+            <dl className="session-facts">
               <div>
                 <dt>Member since</dt>
                 <dd>{user?.createdAt ? formatDate(user.createdAt) : '—'}</dd>

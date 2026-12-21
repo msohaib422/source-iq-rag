@@ -1,47 +1,47 @@
 import type { ReactNode } from 'react';
 
 /**
- * The editorial page header shared by the administrative screens.
+ * The region mast shared by the administrative screens.
  *
- * A margin folio, a kicker line, the display title, one supporting paragraph
- * and the page actions - closed by a heavy rule. It is a heading, not a card:
- * no container, no shadow, no rounded surface.
+ * A survey coordinate in the margin, a small region label, the display title
+ * and one supporting line - closed by a heavy rule. It is a heading, not a
+ * container: no card, no shadow, no rounded surface.
  */
 export function PageHeader({
-  folio,
-  kicker,
+  region,
+  label,
   title,
-  subtitle,
+  lede,
   actions,
   back,
   afterTitle,
 }: {
-  /** Two-digit section number, e.g. "02". */
-  folio: string;
-  kicker: string;
+  /** Coordinate of the region, e.g. "02". */
+  region: string;
+  /** Region name, e.g. "Library / Source material". */
+  label: string;
   title: ReactNode;
-  subtitle?: ReactNode;
+  lede?: ReactNode;
   actions?: ReactNode;
   back?: ReactNode;
   /** An inline editor or note that belongs under the title, outside the h1. */
   afterTitle?: ReactNode;
 }) {
   return (
-    <header className="page-head">
-      <span className="page-folio" aria-hidden="true">
-        {folio}
-      </span>
-      <div className="page-head-main">
-        {back ? <div className="page-back">{back}</div> : null}
-        <div className="page-kicker">
-          <span className="kicker-tick" aria-hidden="true" />
-          <span>{kicker}</span>
-        </div>
-        <h1 className="page-title">{title}</h1>
-        {afterTitle}
-        {subtitle ? <p className="page-lede">{subtitle}</p> : null}
+    <header className="mast">
+      <div className="mast-side">
+        <span className="mast-region" aria-hidden="true">
+          {region}
+        </span>
+        <span className="mast-label">{label}</span>
+        {back ? <span className="mast-back">{back}</span> : null}
       </div>
-      {actions ? <div className="page-head-actions">{actions}</div> : null}
+      <div className="mast-main">
+        <h1 className="mast-title">{title}</h1>
+        {afterTitle}
+        {lede ? <p className="mast-lede">{lede}</p> : null}
+      </div>
+      {actions ? <div className="mast-actions">{actions}</div> : null}
     </header>
   );
 }

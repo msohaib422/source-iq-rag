@@ -56,16 +56,18 @@ export function ChunkEditor({
 
   return (
     <article className="chunk" data-testid="chunk" data-chunk-id={chunk.id}>
-      <div className="chunk-rail">
+      <header className="chunk-rail">
         <span className="chunk-num">#{String(chunk.ordinal + 1).padStart(3, '0')}</span>
-        {chunk.page ? <span className="chunk-fact">p. {chunk.page}</span> : null}
-        <span className="chunk-fact">{chunk.text.length} ch</span>
-        {chunk.edited ? (
-          <span className="chunk-fact chunk-fact-edited" data-testid="chunk-edited-badge">
-            edited
-          </span>
-        ) : null}
-      </div>
+        <span className="chunk-facts">
+          {chunk.page ? <span className="chunk-fact">p. {chunk.page}</span> : null}
+          <span className="chunk-fact">{chunk.text.length} ch</span>
+          {chunk.edited ? (
+            <span className="chunk-fact chunk-fact-edited" data-testid="chunk-edited-badge">
+              edited
+            </span>
+          ) : null}
+        </span>
+      </header>
 
       <div className="chunk-main">
         <div className="chunk-head">
@@ -103,7 +105,7 @@ export function ChunkEditor({
 
         {editing ? (
           <>
-            <div className="chunk-body editing">
+            <div className="chunk-body chunk-body-editing">
               <textarea
                 className="textarea"
                 value={draft}

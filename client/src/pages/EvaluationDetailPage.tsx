@@ -5,7 +5,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ArrowLeftIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAsync } from '../hooks';
-import { asPercent, formatDateTime, plural } from '../lib/format';
+import { asPercent, formatDateTime, formatMs, plural } from '../lib/format';
 
 function meter(v: number | null | undefined, tone: 'accent' | 'success' | 'danger' = 'accent') {
   if (v === null || v === undefined) return null;
@@ -54,17 +54,17 @@ export function EvaluationDetailPage() {
   const maxScore = Math.max(...e.retrievalScores, 0.0001);
 
   return (
-    <div className="page case-page">
+    <div className="page page-case">
       <PageHeader
-        folio="04"
-        kicker="Quality / Evaluation record"
+        region="04"
+        label="Quality / Evaluation record"
         back={
           <Link to="/admin/evaluations" className="back-link">
             <ArrowLeftIcon /> Evaluations
           </Link>
         }
-        title="Evaluation detail"
-        subtitle={e.question}
+        title="Evaluation record"
+        lede={e.question}
         actions={
           <>
             <span className={`badge mode-${e.mode}`}>{e.mode}</span>
@@ -75,27 +75,27 @@ export function EvaluationDetailPage() {
 
       <section className="case-brief">
         <div className="case-brief-head">
-          <span className="panel-kicker">Prompt</span>
+          <span className="coord tone-blue">Prompt</span>
           <span className="case-brief-code">Q / 01</span>
         </div>
         <p className="case-question">{e.question}</p>
 
         <div className="case-answer-head">
-          <span className="panel-kicker">Response</span>
-          <span className="panel-stamp">{e.tokenUsage ?? '—'} tokens</span>
+          <span className="coord tone-blue">Response</span>
+          <span className="case-stamp">{e.tokenUsage ?? '—'} tokens</span>
         </div>
         <p className="case-answer-text">{e.answer}</p>
       </section>
 
-      <div className="case-grid">
+      <div className="case-field">
         <div className="case-main">
           <section className="case-section" aria-label="Retrieved chunks">
             <div className="case-section-head">
               <div>
-                <div className="panel-kicker">Retrieval</div>
+                <span className="coord tone-blue">Retrieval</span>
                 <h2 className="case-section-title">Retrieved evidence</h2>
               </div>
-              <span className="panel-stamp">{plural(e.retrievedChunkIds.length, 'passage')}</span>
+              <span className="case-stamp">{plural(e.retrievedChunkIds.length, 'passage')}</span>
             </div>
 
             {e.retrievalScores.length ? (
@@ -129,7 +129,7 @@ export function EvaluationDetailPage() {
           <section className="case-section" aria-label="Hallucination findings">
             <div className="case-section-head">
               <div>
-                <div className="panel-kicker">Grounding</div>
+                <span className="coord tone-rose">Grounding</span>
                 <h2 className="case-section-title">Hallucination findings</h2>
               </div>
               <span className={`badge${e.hallucinationFindings.length ? ' badge-failed' : ''}`}>
@@ -151,7 +151,7 @@ export function EvaluationDetailPage() {
             <section className="case-section" aria-label="Self-RAG decisions">
               <div className="case-section-head">
                 <div>
-                  <div className="panel-kicker">Control loop</div>
+                  <span className="coord tone-amber">Control loop</span>
                   <h2 className="case-section-title">Self-RAG decisions</h2>
                 </div>
                 <span className="badge">{e.selfRagDecisions.length}</span>
@@ -170,7 +170,7 @@ export function EvaluationDetailPage() {
             <section className="case-section" aria-label="CRAG actions">
               <div className="case-section-head">
                 <div>
-                  <div className="panel-kicker">Control loop</div>
+                  <span className="coord tone-amber">Control loop</span>
                   <h2 className="case-section-title">CRAG actions</h2>
                 </div>
                 <span className="badge">{e.cragActions.length}</span>
@@ -190,8 +190,8 @@ export function EvaluationDetailPage() {
 
         <aside className="case-side">
           <section className="record-panel" aria-label="Evaluation metrics">
-            <div className="aside-head">
-              <h2 className="aside-title">Metrics</h2>
+            <div className="record-head">
+              <span className="coord tone-blue">Metrics</span>
               <span className="badge">{e.retrievalQuality ?? 'No quality label'}</span>
             </div>
             <dl className="fact-list fact-list-tight">
@@ -236,7 +236,7 @@ export function EvaluationDetailPage() {
               </div>
               <div className="fact">
                 <dt>Latency</dt>
-                <dd className="mono">{e.processingTimeMs !== null ? `${e.processingTimeMs} ms` : '—'}</dd>
+                <dd className="mono">{formatMs(e.processingTimeMs)}</dd>
               </div>
               <div className="fact">
                 <dt>Tokens</dt>

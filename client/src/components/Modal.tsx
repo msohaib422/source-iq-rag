@@ -59,7 +59,7 @@ export function Modal({
         <span className="modal-tick modal-tick-br" aria-hidden="true" />
         <div className="modal-head">
           <span className="modal-kicker" aria-hidden="true">
-            Confirmation slip
+            Field note / confirm
           </span>
           <h2 className="modal-title">{title}</h2>
           <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="Close dialog">

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Brand } from './Brand';
@@ -14,7 +14,6 @@ import {
   SettingsIcon,
   SunIcon,
 } from './icons';
-import { initials } from '../lib/format';
 
 interface NavItem {
   to: string;
@@ -22,114 +21,107 @@ interface NavItem {
   end: boolean;
   Icon: () => ReactNode;
   index: string;
+  tone: string;
 }
 
+/**
+ * The six regions of the field. Order is a map, not a menu: the dock at the
+ * bottom of the screen keeps every region one step away, and each region owns
+ * a signal colour that follows it through the interface.
+ */
 const NAV: NavItem[] = [
-  { to: '/admin', label: 'Dashboard', end: true, Icon: DashboardIcon, index: '01' },
-  { to: '/admin/documents', label: 'Documents', end: false, Icon: DocumentIcon, index: '02' },
-  { to: '/admin/queries', label: 'Queries', end: false, Icon: InboxIcon, index: '03' },
-  { to: '/admin/evaluations', label: 'Evaluation', end: false, Icon: EvalIcon, index: '04' },
-  { to: '/admin/settings', label: 'Settings', end: false, Icon: SettingsIcon, index: '05' },
-  { to: '/chat', label: 'Chat', end: false, Icon: ChatIcon, index: '06' },
+  { to: '/admin', label: 'Dashboard', end: true, Icon: DashboardIcon, index: '01', tone: 'tone-acid' },
+  { to: '/admin/documents', label: 'Documents', end: false, Icon: DocumentIcon, index: '02', tone: 'tone-green' },
+  { to: '/admin/queries', label: 'Queries', end: false, Icon: InboxIcon, index: '03', tone: 'tone-rose' },
+  { to: '/admin/evaluations', label: 'Evaluation', end: false, Icon: EvalIcon, index: '04', tone: 'tone-blue' },
+  { to: '/admin/settings', label: 'Settings', end: false, Icon: SettingsIcon, index: '05', tone: 'tone-amber' },
+  { to: '/chat', label: 'Chat', end: false, Icon: ChatIcon, index: '06', tone: 'tone-orange' },
 ];
 
 /**
- * Administrative shell: the instrument spine.
+ * Administrative shell: the field.
  *
- * A single dark rail carries the identity, the numbered primary index, the
- * embedding signature and the session controls; the stage to its right is the
- * working paper. There is no separate top header competing with the pages.
- * The rail folds to icons on medium screens and to a top deck on narrow ones,
- * where the same `.app-nav` becomes a horizontally scrollable index.
+ * A thin coordinate strip carries identity and session controls; the working
+ * field fills everything between it and the signal dock. There is no sidebar
+ * and no page-level top header - navigation is a single horizontal instrument
+ * at the bottom of the screen, colour-coded by region.
  */
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const current =
+    NAV.find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to))) ??
+    NAV[0]!;
 
   return (
-    <div className="desk">
-      <aside className="spine" aria-label="Workspace">
-        <div className="spine-top">
-          <NavLink to="/admin" className="brand-link" aria-label="SourceIQ home">
-            <Brand />
-          </NavLink>
-          <span className="spine-edition" aria-hidden="true">
-            Field station / 01
-          </span>
-        </div>
-
-        <nav className="app-nav" aria-label="Primary">
-          {NAV.map(({ to, label, end, Icon, index }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-            >
-              <span className="nav-index" aria-hidden="true">
-                {index}
-              </span>
-              <span className="nav-ico" aria-hidden="true">
-                <Icon />
-              </span>
-              <span className="nav-label">{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="spine-foot">
-          <div className="spine-signal" aria-label="Embedding signature">
-            <span className="signal-line">
-              <span className="signal-dot" aria-hidden="true" />
-              <span className="signal-title">Embedding desk</span>
-            </span>
-            <span className="signal-model">bge-small-en-v1.5</span>
-            <span className="signal-meta">384 dims · CLS · L2</span>
-          </div>
-
+    <div className="deck">
+      <header className="deck-bar">
+        <NavLink to="/admin" className="brand-link" aria-label="SourceIQ home">
+          <Brand />
+        </NavLink>
+        <span className="deck-coord" aria-hidden="true">
+          <b>{current.index}</b> / {current.label}
+        </span>
+        <span className="deck-status">
+          <span className="pulse" aria-hidden="true" />
+          Field live
+        </span>
+        <div className="deck-utils">
+          <button
+            type="button"
+            className="util-btn"
+            onClick={toggleTheme}
+            aria-label="Toggle theme"
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            <span className="util-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
           {user ? (
-            <div className="spine-session">
-              <span className="spine-monogram" aria-hidden="true">
-                {initials(user.name, user.email)}
-              </span>
-              <span className="spine-identity">
-                <span className="spine-name">{user.name}</span>
-                <span className="spine-role">Administrator</span>
-              </span>
-              <span className="spine-controls">
-                <button
-                  type="button"
-                  className="icon-btn spine-icon"
-                  onClick={toggleTheme}
-                  aria-label="Toggle theme"
-                  title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-                >
-                  {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn spine-icon"
-                  aria-label="Sign out"
-                  title="Sign out"
-                  onClick={() => {
-                    logout();
-                    navigate('/', { replace: true });
-                  }}
-                >
-                  <LogoutIcon />
-                </button>
-              </span>
-            </div>
+            <button
+              type="button"
+              className="util-btn"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => {
+                logout();
+                navigate('/', { replace: true });
+              }}
+            >
+              <LogoutIcon />
+              <span className="util-label">Sign out</span>
+            </button>
           ) : null}
         </div>
-      </aside>
+      </header>
 
-      <div className="stage">
-        <main className="stage-main">
+      <div className="deck-stage">
+        <main className="deck-main" key={location.pathname}>
           <Outlet />
         </main>
       </div>
+
+      <nav className="app-nav deck-dock" aria-label="Primary">
+        {NAV.map(({ to, label, end, Icon, index, tone }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) => `nav-link ${tone}${isActive ? ' active' : ''}`}
+          >
+            <span className="nav-index" aria-hidden="true">
+              {index}
+            </span>
+            <span className="nav-ico" aria-hidden="true">
+              <Icon />
+            </span>
+            <span className="nav-label">{label}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }
