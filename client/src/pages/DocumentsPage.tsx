@@ -12,7 +12,7 @@ import { UploadZone } from '../components/UploadZone';
 import { WebsiteIngest } from '../components/WebsiteIngest';
 import { useAuth } from '../context/AuthContext';
 import { useAsync, useDebounced } from '../hooks';
-import { plural } from '../lib/format';
+import { formatBytes, formatDate, plural } from '../lib/format';
 
 const FILTERS: Array<{ label: string; value: DocumentStatus | 'all' }> = [
   { label: 'All', value: 'all' },
@@ -175,14 +175,14 @@ export function DocumentsPage() {
   const allSelected = list.length > 0 && list.every((d) => selected.has(d.id));
 
   return (
-    <div className="page">
+    <div className="page documents-page">
       <PageHeader
-        index="02"
-        kicker="Library · Source material"
+        folio="02"
+        kicker="Library / Source material"
         title="Documents"
         subtitle={
           documents.loading
-            ? 'Loading your library…'
+            ? 'Loading the library…'
             : `${plural(list.length, 'document')} · ${plural(totalChunks, 'indexed chunk')}`
         }
       />
@@ -194,33 +194,35 @@ export function DocumentsPage() {
       ) : null}
 
       {isAdmin ? (
-        <div className="intake-grid">
-          <section className="card panel intake-panel">
-            <div className="panel-head">
-              <div>
-                <div className="panel-kicker">
-                  <UploadIcon /> Intake · PDF
-                </div>
-                <h2 className="panel-title">Add a document</h2>
+        <section className="intake-desk" aria-label="Add source material">
+          <div className="intake-head">
+            <span className="intake-title">Intake</span>
+            <span className="intake-note">PDF · 25 MB max / Web · Firecrawl</span>
+          </div>
+          <div className="intake-grid">
+            <div className="intake-slot">
+              <div className="intake-slot-head">
+                <span className="intake-index" aria-hidden="true">
+                  01
+                </span>
+                <h2 className="intake-slot-title">
+                  <UploadIcon /> Document
+                </h2>
+                <span className="intake-kind">PDF</span>
               </div>
-              <span className="panel-stamp">PDF · 25 MB max</span>
-            </div>
-            <div className="panel-body">
               <UploadZone onUploaded={onUploaded} />
             </div>
-          </section>
 
-          <section className="card panel intake-panel">
-            <div className="panel-head">
-              <div>
-                <div className="panel-kicker">
-                  <GlobeIcon /> Intake · Web
-                </div>
-                <h2 className="panel-title">Crawl a website</h2>
+            <div className="intake-slot">
+              <div className="intake-slot-head">
+                <span className="intake-index" aria-hidden="true">
+                  02
+                </span>
+                <h2 className="intake-slot-title">
+                  <GlobeIcon /> Website
+                </h2>
+                <span className="intake-kind">CRAWL</span>
               </div>
-              <span className="panel-stamp">Firecrawl</span>
-            </div>
-            <div className="panel-body">
               <WebsiteIngest
                 onSettled={onCrawlSettled}
                 onStarted={() => void documents.refetch(true)}
@@ -229,11 +231,11 @@ export function DocumentsPage() {
                 )}
               />
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
       ) : null}
 
-      <section className="card panel registry">
+      <section className="panel registry">
         <div className="panel-head registry-head">
           <div>
             <div className="panel-kicker">Library index</div>
@@ -357,22 +359,20 @@ export function DocumentsPage() {
                         data-testid="document-select"
                       />
                     ) : null}
-                    <span className="doc-icon">{doc.sourceType === 'website' ? 'WEB' : 'PDF'}</span>
+                    <span className={`doc-icon doc-icon-${doc.sourceType === 'website' ? 'web' : 'pdf'}`}>
+                      {doc.sourceType === 'website' ? 'WEB' : 'PDF'}
+                    </span>
                     <span className="doc-info">
                       <Link to={`/admin/documents/${doc.id}`} className="doc-title">
                         {doc.title}
                       </Link>
                       <span className="doc-meta">
-                        <span title={new Date(doc.createdAt).toLocaleString()}>
-                          {new Date(doc.createdAt).toLocaleDateString()}
-                        </span>
+                        <span title={new Date(doc.createdAt).toLocaleString()}>{formatDate(doc.createdAt)}</span>
                         <span>{plural(doc.pageCount, 'page')}</span>
                         <span>{plural(doc.chunkCount, 'chunk')}</span>
-                        <span>{(doc.sizeBytes / 1024).toFixed(0)} KB</span>
+                        <span>{formatBytes(doc.sizeBytes)}</span>
                       </span>
-                      {doc.status === 'failed' && doc.error ? (
-                        <span className="doc-error">{doc.error}</span>
-                      ) : null}
+                      {doc.status === 'failed' && doc.error ? <span className="doc-error">{doc.error}</span> : null}
                     </span>
                     <StatusBadge status={doc.status} />
                     <span className="doc-actions">

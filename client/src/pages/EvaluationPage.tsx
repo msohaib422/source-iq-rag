@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ArrowRightIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAsync } from '../hooks';
+import { formatDateTime } from '../lib/format';
 
 function num(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '—';
@@ -22,6 +23,29 @@ function meter(v: number | null | undefined, tone: 'accent' | 'success' | 'dange
   );
 }
 
+function MetricRow({
+  label,
+  value,
+  hint,
+  ratio,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  ratio?: number | null;
+  tone?: 'accent' | 'success' | 'danger';
+}) {
+  return (
+    <div className="calibration-metric">
+      <span className="calibration-metric-label">{label}</span>
+      <span className="calibration-metric-value">{value}</span>
+      {meter(ratio, tone)}
+      <span className="calibration-metric-hint">{hint}</span>
+    </div>
+  );
+}
+
 export function EvaluationPage() {
   const [mode, setMode] = useState<'all' | 'online' | 'offline'>('all');
   const stats = useAsync(() => api.evaluationStats(), []);
@@ -33,17 +57,12 @@ export function EvaluationPage() {
   const s = stats.data?.stats;
 
   return (
-    <div className="page">
+    <div className="page evaluation-page">
       <PageHeader
-        index="04"
-        kicker="Quality · RAG evaluation"
+        folio="04"
+        kicker="Quality / RAG evaluation"
         title="Evaluation"
         subtitle="Retrieval quality, faithfulness and Self-RAG / CRAG activity across evaluated queries."
-        actions={
-          <Link to="/admin" className="btn btn-sm">
-            Back to dashboard
-          </Link>
-        }
       />
 
       {stats.error ? (
@@ -57,75 +76,73 @@ export function EvaluationPage() {
           <Spinner size="lg" />
         </div>
       ) : s ? (
-        <section className="card panel mb">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Quality matrix</div>
-              <h2 className="panel-title">Averages across the desk</h2>
-            </div>
-            <span className="panel-stamp">Live from the RAG pipeline</span>
+        <section className="calibration" aria-label="Quality matrix">
+          <div className="calibration-lead">
+            <div className="panel-kicker">Quality matrix</div>
+            <h2 className="calibration-title">Averages across the desk</h2>
+            <p className="calibration-total">
+              <span>{s.total}</span> evaluated queries
+            </p>
+            <span className="calibration-stamp">Live from the RAG pipeline</span>
           </div>
-          <div className="panel-body">
-            <div className="stat-grid matrix">
-              <div className="card stat-card">
-                <span className="stat-label">Evaluated queries</span>
-                <span className="stat-value">{s.total}</span>
-                <span className="stat-hint">Total recorded</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Avg faithfulness</span>
-                <span className="stat-value">{num(s.avgFaithfulness)}</span>
-                {meter(s.avgFaithfulness)}
-                <span className="stat-hint">Answer support</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Avg answer relevancy</span>
-                <span className="stat-value">{num(s.avgAnswerRelevancy)}</span>
-                {meter(s.avgAnswerRelevancy)}
-                <span className="stat-hint">Question coverage</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Avg context precision</span>
-                <span className="stat-value">{num(s.avgContextPrecision)}</span>
-                {meter(s.avgContextPrecision)}
-                <span className="stat-hint">Retrieved relevance</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Retrieval success</span>
-                <span className="stat-value">{num(s.retrievalSuccessRate)}</span>
-                {meter(s.retrievalSuccessRate, 'success')}
-                <span className="stat-hint">CORRECT rate</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Hallucination rate</span>
-                <span className="stat-value">{num(s.hallucinationRate)}</span>
-                {meter(s.hallucinationRate, 'danger')}
-                <span className="stat-hint">Unsupported claims</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Avg latency</span>
-                <span className="stat-value stat-value-tight">
-                  {s.avgLatencyMs ? Math.round(s.avgLatencyMs) + ' ms' : '—'}
-                </span>
-                <span className="stat-hint">Processing time</span>
-              </div>
-              <div className="card stat-card">
-                <span className="stat-label">Avg retries</span>
-                <span className="stat-value stat-value-tight">
-                  {s.avgRetryCount !== null ? s.avgRetryCount.toFixed(2) : '—'}
-                </span>
-                <span className="stat-hint">Self-RAG retries</span>
-              </div>
-            </div>
+          <div className="calibration-metrics">
+            <MetricRow
+              label="Faithfulness"
+              value={num(s.avgFaithfulness)}
+              hint="Answer support"
+              ratio={s.avgFaithfulness}
+            />
+            <MetricRow
+              label="Answer relevancy"
+              value={num(s.avgAnswerRelevancy)}
+              hint="Question coverage"
+              ratio={s.avgAnswerRelevancy}
+            />
+            <MetricRow
+              label="Context precision"
+              value={num(s.avgContextPrecision)}
+              hint="Retrieved relevance"
+              ratio={s.avgContextPrecision}
+            />
+            <MetricRow
+              label="Retrieval success"
+              value={num(s.retrievalSuccessRate)}
+              hint="CORRECT rate"
+              ratio={s.retrievalSuccessRate}
+              tone="success"
+            />
+            <MetricRow
+              label="Hallucination rate"
+              value={num(s.hallucinationRate)}
+              hint="Unsupported claims"
+              ratio={s.hallucinationRate}
+              tone="danger"
+            />
+            <MetricRow
+              label="Average latency"
+              value={s.avgLatencyMs ? Math.round(s.avgLatencyMs) + ' ms' : '—'}
+              hint="Processing time"
+            />
+            <MetricRow
+              label="Average retries"
+              value={s.avgRetryCount !== null ? s.avgRetryCount.toFixed(2) : '—'}
+              hint="Self-RAG retries"
+            />
+            <MetricRow
+              label="Retrieval context recall"
+              value={num(s.avgContextRecall)}
+              hint="Relevant context found"
+              ratio={s.avgContextRecall}
+            />
           </div>
         </section>
       ) : null}
 
-      <section className="card panel">
-        <div className="panel-head">
+      <section className="evaluation-log" aria-label="Evaluation history">
+        <div className="evaluation-log-head">
           <div>
             <div className="panel-kicker">Evaluation log</div>
-            <h2 className="panel-title">History</h2>
+            <h2 className="evaluation-log-title">History</h2>
             <p className="section-sub">Recent evaluated queries, newest first.</p>
           </div>
           <div className="segmented" role="group" aria-label="Filter evaluations by mode">
@@ -143,7 +160,7 @@ export function EvaluationPage() {
           </div>
         </div>
 
-        <div className="panel-body panel-body-flush">
+        <div className="evaluation-log-body">
           {list.loading ? (
             <div className="center-state">
               <Spinner />
@@ -161,7 +178,7 @@ export function EvaluationPage() {
             </div>
           ) : (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table eval-table">
                 <thead>
                   <tr>
                     <th>Question</th>
@@ -191,7 +208,7 @@ export function EvaluationPage() {
                       <td>
                         <span className={`badge mode-${e.mode}`}>{e.mode}</span>
                       </td>
-                      <td className="mono small nowrap">{new Date(e.createdAt).toLocaleString()}</td>
+                      <td className="mono small nowrap">{formatDateTime(e.createdAt)}</td>
                       <td className="cell-go">
                         <Link to={`/admin/evaluations/${e.id}`} aria-label={`Open evaluation of ${e.question}`}>
                           <ArrowRightIcon />

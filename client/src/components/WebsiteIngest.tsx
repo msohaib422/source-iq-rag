@@ -83,8 +83,7 @@ export function WebsiteIngest({
     });
   }, []);
 
-  const isActive =
-    doc !== null && !stopped && (doc.status === 'pending' || doc.status === 'processing');
+  const isActive = doc !== null && !stopped && (doc.status === 'pending' || doc.status === 'processing');
 
   // Poll one bounded slice of work at a time while the job is in flight.
   useEffect(() => {
@@ -169,15 +168,24 @@ export function WebsiteIngest({
   const pct = crawl ? progressPercent(crawl) : null;
 
   return (
-    <div data-testid="website-ingest">
+    <div className="crawl-unit" data-testid="website-ingest">
       {error ? (
         <Alert tone="error" title="Could not start the crawl" onDismiss={() => setError(null)}>
           {error}
         </Alert>
       ) : null}
 
-      <form onSubmit={(e) => { e.preventDefault(); void start(); }} className="crawl-form">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void start();
+        }}
+        className="crawl-form"
+      >
         <div className="crawl-field">
+          <span className="crawl-protocol" aria-hidden="true">
+            URL
+          </span>
           <input
             className="input"
             type="url"
@@ -198,7 +206,7 @@ export function WebsiteIngest({
           {busy ? <Spinner /> : null} Crawl website
         </button>
       </form>
-      <p className="field-hint mt">
+      <p className="crawl-hint">
         Firecrawl extracts each page as markdown; content is chunked and embedded alongside your PDFs.
       </p>
 
@@ -211,7 +219,7 @@ export function WebsiteIngest({
                 {doc.websiteUrl}
               </span>
             </div>
-            <span className="small faint nowrap">
+            <span className="crawl-page-count">
               {crawl.indexed} / {crawl.crawled || crawl.discovered || '—'} pages indexed
             </span>
           </div>

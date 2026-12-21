@@ -10,7 +10,7 @@ import { Spinner } from '../components/Spinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks';
-import { plural } from '../lib/format';
+import { formatBytes, formatDate, plural } from '../lib/format';
 
 const PAGE_SIZE = 25;
 
@@ -29,15 +29,8 @@ export function DocumentDetailPage() {
   // Deep link target: /documents/:id?chunk=<chunkId> highlights a cited chunk.
   const highlightChunkId = searchParams.get('chunk');
 
-  const doc = useAsync(
-    () => api.getDocument(id),
-    [id],
-  );
-
-  const paged = useAsync(
-    () => api.listChunks(id, { limit: PAGE_SIZE, skip: page * PAGE_SIZE }),
-    [id, page],
-  );
+  const doc = useAsync(() => api.getDocument(id), [id]);
+  const paged = useAsync(() => api.listChunks(id, { limit: PAGE_SIZE, skip: page * PAGE_SIZE }), [id, page]);
 
   // Scroll the highlighted chunk into view once its page has loaded.
   useEffect(() => {
@@ -114,10 +107,10 @@ export function DocumentDetailPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page dossier-page">
       <PageHeader
-        index="02"
-        kicker="Library · Document dossier"
+        folio="02"
+        kicker="Library / Document dossier"
         back={
           <Link to="/admin/documents" className="back-link">
             <ArrowLeftIcon /> Documents
@@ -150,14 +143,13 @@ export function DocumentDetailPage() {
         subtitle={
           <>
             {document_.websiteUrl ? (
-              <a href={document_.websiteUrl} target="_blank" rel="noopener noreferrer" className="mono inline-link">
+              <a href={document_.websiteUrl} target="_blank" rel="noopener noreferrer" className="inline-link mono">
                 {document_.websiteUrl} <ExternalLinkIcon />
               </a>
             ) : (
-              document_.originalName
+              <span className="mono">{document_.originalName}</span>
             )}{' '}
-            · {plural(document_.pageCount, 'page')} · {plural(total, 'chunk')} ·{' '}
-            {(document_.sizeBytes / 1024).toFixed(0)} KB
+            · {plural(document_.pageCount, 'page')} · {plural(total, 'chunk')} · {formatBytes(document_.sizeBytes)}
           </>
         }
         actions={
@@ -229,17 +221,17 @@ export function DocumentDetailPage() {
       ) : null}
 
       <div className="dossier-grid">
-        <section className="card panel">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Vector register</div>
-              <h2 className="panel-title">Chunks</h2>
+        <section className="dossier-main" aria-label="Document chunks">
+          <div className="dossier-bar">
+            <div className="dossier-bar-title">
+              <span className="panel-kicker">Vector register</span>
+              <h2 className="dossier-heading">Chunks</h2>
             </div>
             {totalPages > 1 ? (
               <div className="pager">
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-sm pager-btn"
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                   disabled={page === 0}
                   aria-label="Previous chunk page"
@@ -251,7 +243,7 @@ export function DocumentDetailPage() {
                 </span>
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-sm pager-btn"
                   onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
                   disabled={page >= totalPages - 1}
                   aria-label="Next chunk page"
@@ -262,42 +254,38 @@ export function DocumentDetailPage() {
             ) : null}
           </div>
 
-          <div className="panel-body">
-            <p className="note-line">
-              Each chunk is embedded independently into a 384-dimensional vector by{' '}
-              <code>BAAI/bge-small-en-v1.5</code> using CLS pooling and L2 normalisation. Editing a chunk re-embeds
-              it immediately.
-            </p>
+          <p className="note-line">
+            Each chunk is embedded independently into a 384-dimensional vector by{' '}
+            <code>BAAI/bge-small-en-v1.5</code> using CLS pooling and L2 normalisation. Editing a chunk re-embeds
+            it immediately.
+          </p>
 
-            {paged.loading ? (
-              <div className="center-state">
-                <Spinner />
-              </div>
-            ) : chunks.length === 0 ? (
-              <div className="empty-state">
-                <p className="empty-title">No chunks</p>
-                <p className="empty-hint">This document has no indexed passages yet.</p>
-              </div>
-            ) : (
-              <div className="chunk-list">
-                {chunks.map((chunk) => (
-                  <div key={chunk.id} className={highlightChunkId === chunk.id ? 'chunk-highlight' : undefined}>
-                    <ChunkEditor chunk={chunk} onChanged={applyChunk} onDeleted={removeChunk} readOnly={!isAdmin} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {paged.loading ? (
+            <div className="center-state">
+              <Spinner />
+            </div>
+          ) : chunks.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-title">No chunks</p>
+              <p className="empty-hint">This document has no indexed passages yet.</p>
+            </div>
+          ) : (
+            <div className="chunk-list">
+              {chunks.map((chunk) => (
+                <div key={chunk.id} className={highlightChunkId === chunk.id ? 'chunk-highlight' : undefined}>
+                  <ChunkEditor chunk={chunk} onChanged={applyChunk} onDeleted={removeChunk} readOnly={!isAdmin} />
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
-        <aside className="card panel dossier-facts">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Document record</div>
-              <h2 className="panel-title">Facts</h2>
+        <aside className="dossier-side">
+          <section className="record-panel" aria-label="Document record">
+            <div className="aside-head">
+              <h2 className="aside-title">Record</h2>
+              <span className="aside-code">DOC / 02</span>
             </div>
-          </div>
-          <div className="panel-body">
             <dl className="fact-list">
               <div className="fact">
                 <dt>State</dt>
@@ -319,7 +307,7 @@ export function DocumentDetailPage() {
               </div>
               <div className="fact">
                 <dt>Size</dt>
-                <dd className="mono">{(document_.sizeBytes / 1024).toFixed(0)} KB</dd>
+                <dd className="mono">{formatBytes(document_.sizeBytes)}</dd>
               </div>
               <div className="fact">
                 <dt>Characters</dt>
@@ -329,18 +317,18 @@ export function DocumentDetailPage() {
               </div>
               <div className="fact">
                 <dt>Added</dt>
-                <dd className="mono">{new Date(document_.createdAt).toLocaleDateString()}</dd>
+                <dd className="mono">{formatDate(document_.createdAt)}</dd>
               </div>
               <div className="fact">
                 <dt>Updated</dt>
-                <dd className="mono">{new Date(document_.updatedAt).toLocaleDateString()}</dd>
+                <dd className="mono">{formatDate(document_.updatedAt)}</dd>
               </div>
             </dl>
             <div className="fact-note">
-              <span className="status-dot live" aria-hidden="true" />
+              <span className="signal-dot" aria-hidden="true" />
               <span>Embedding desk · bge-small-en-v1.5 · 384 dims</span>
             </div>
-          </div>
+          </section>
         </aside>
       </div>
     </div>

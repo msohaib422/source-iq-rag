@@ -11,7 +11,7 @@ export function StatusBadge({ status }: { status: DocumentStatus }) {
   return (
     <span className={`badge badge-${status}`}>
       {status === 'processing' ? (
-        <span className="spinner badge-spinner" aria-hidden="true" />
+        <span className="badge-spinner" aria-hidden="true" />
       ) : (
         <span className="badge-dot" aria-hidden="true" />
       )}

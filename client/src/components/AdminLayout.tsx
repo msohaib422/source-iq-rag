@@ -1,8 +1,28 @@
-import { Outlet, useNavigate } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { Masthead, type NavItem } from './Masthead';
-import { ChatIcon, DashboardIcon, DocumentIcon, EvalIcon, InboxIcon, LogoutIcon, MoonIcon, SettingsIcon, SunIcon } from './icons';
+import { Brand } from './Brand';
+import {
+  ChatIcon,
+  DashboardIcon,
+  DocumentIcon,
+  EvalIcon,
+  InboxIcon,
+  LogoutIcon,
+  MoonIcon,
+  SettingsIcon,
+  SunIcon,
+} from './icons';
+import { initials } from '../lib/format';
+
+interface NavItem {
+  to: string;
+  label: string;
+  end: boolean;
+  Icon: () => ReactNode;
+  index: string;
+}
 
 const NAV: NavItem[] = [
   { to: '/admin', label: 'Dashboard', end: true, Icon: DashboardIcon, index: '01' },
@@ -13,21 +33,14 @@ const NAV: NavItem[] = [
   { to: '/chat', label: 'Chat', end: false, Icon: ChatIcon, index: '06' },
 ];
 
-/** First letters of the admin's name, for the masthead monogram. */
-function initials(name: string, email: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return email.slice(0, 2).toUpperCase();
-}
-
 /**
- * Administrative shell.
+ * Administrative shell: the instrument spine.
  *
- * Rendered only behind the admin route guard, so it is never mounted for an
- * anonymous visitor. It carries the numbered primary index, the signed-in
- * admin and the session controls. The chat route stays reachable from here,
- * which is how the admin tests the RAG system without losing access.
+ * A single dark rail carries the identity, the numbered primary index, the
+ * embedding signature and the session controls; the stage to its right is the
+ * working paper. There is no separate top header competing with the pages.
+ * The rail folds to icons on medium screens and to a top deck on narrow ones,
+ * where the same `.app-nav` becomes a horizontally scrollable index.
  */
 export function AdminLayout() {
   const { user, logout } = useAuth();
@@ -35,50 +48,88 @@ export function AdminLayout() {
   const navigate = useNavigate();
 
   return (
-    <div className="app-shell">
-      <Masthead
-        nav={NAV}
-        actions={
-          user ? (
-            <>
-              <span className="user-chip" title={user.email}>
-                <span className="user-chip-avatar" aria-hidden="true">
-                  {initials(user.name, user.email)}
-                </span>
-                <span className="user-chip-text">
-                  <span className="user-chip-name nowrap">{user.name}</span>
-                  <span className="user-chip-role">Admin</span>
-                </span>
-              </span>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={toggleTheme}
-                aria-label="Toggle theme"
-                title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              >
-                {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm signout-btn"
-                aria-label="Sign out"
-                onClick={() => {
-                  logout();
-                  navigate('/', { replace: true });
-                }}
-              >
-                <span className="action-label">Sign out</span>
-                <LogoutIcon />
-              </button>
-            </>
-          ) : null
-        }
-      />
+    <div className="desk">
+      <aside className="spine" aria-label="Workspace">
+        <div className="spine-top">
+          <NavLink to="/admin" className="brand-link" aria-label="SourceIQ home">
+            <Brand />
+          </NavLink>
+          <span className="spine-edition" aria-hidden="true">
+            Field station / 01
+          </span>
+        </div>
 
-      <main className="app-main">
-        <Outlet />
-      </main>
+        <nav className="app-nav" aria-label="Primary">
+          {NAV.map(({ to, label, end, Icon, index }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+            >
+              <span className="nav-index" aria-hidden="true">
+                {index}
+              </span>
+              <span className="nav-ico" aria-hidden="true">
+                <Icon />
+              </span>
+              <span className="nav-label">{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="spine-foot">
+          <div className="spine-signal" aria-label="Embedding signature">
+            <span className="signal-line">
+              <span className="signal-dot" aria-hidden="true" />
+              <span className="signal-title">Embedding desk</span>
+            </span>
+            <span className="signal-model">bge-small-en-v1.5</span>
+            <span className="signal-meta">384 dims · CLS · L2</span>
+          </div>
+
+          {user ? (
+            <div className="spine-session">
+              <span className="spine-monogram" aria-hidden="true">
+                {initials(user.name, user.email)}
+              </span>
+              <span className="spine-identity">
+                <span className="spine-name">{user.name}</span>
+                <span className="spine-role">Administrator</span>
+              </span>
+              <span className="spine-controls">
+                <button
+                  type="button"
+                  className="icon-btn spine-icon"
+                  onClick={toggleTheme}
+                  aria-label="Toggle theme"
+                  title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+                >
+                  {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn spine-icon"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  onClick={() => {
+                    logout();
+                    navigate('/', { replace: true });
+                  }}
+                >
+                  <LogoutIcon />
+                </button>
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </aside>
+
+      <div className="stage">
+        <main className="stage-main">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

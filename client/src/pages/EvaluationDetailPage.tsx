@@ -5,11 +5,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ArrowLeftIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAsync } from '../hooks';
-import { plural } from '../lib/format';
-
-function pct(v: number | null | undefined): string {
-  return v === null || v === undefined ? '—' : (v * 100).toFixed(1) + '%';
-}
+import { asPercent, formatDateTime, plural } from '../lib/format';
 
 function meter(v: number | null | undefined, tone: 'accent' | 'success' | 'danger' = 'accent') {
   if (v === null || v === undefined) return null;
@@ -58,10 +54,10 @@ export function EvaluationDetailPage() {
   const maxScore = Math.max(...e.retrievalScores, 0.0001);
 
   return (
-    <div className="page">
+    <div className="page case-page">
       <PageHeader
-        index="04"
-        kicker="Quality · Evaluation record"
+        folio="04"
+        kicker="Quality / Evaluation record"
         back={
           <Link to="/admin/evaluations" className="back-link">
             <ArrowLeftIcon /> Evaluations
@@ -72,76 +68,165 @@ export function EvaluationDetailPage() {
         actions={
           <>
             <span className={`badge mode-${e.mode}`}>{e.mode}</span>
-            <span className="badge">{new Date(e.createdAt).toLocaleString()}</span>
+            <span className="badge">{formatDateTime(e.createdAt)}</span>
           </>
         }
       />
 
-      <div className="eval-grid">
-        <section className="card panel eval-answer">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Prompt</div>
-              <h2 className="panel-title">Question</h2>
-            </div>
-          </div>
-          <div className="panel-body">
-            <p className="eval-question">{e.question}</p>
-          </div>
-          <div className="panel-head eval-answer-head">
-            <div>
-              <div className="panel-kicker">Response</div>
-              <h2 className="panel-title">Answer</h2>
-            </div>
-            <span className="panel-stamp">{e.tokenUsage ?? '—'} tokens</span>
-          </div>
-          <div className="panel-body">
-            <p className="eval-answer-text">{e.answer}</p>
-          </div>
-        </section>
+      <section className="case-brief">
+        <div className="case-brief-head">
+          <span className="panel-kicker">Prompt</span>
+          <span className="case-brief-code">Q / 01</span>
+        </div>
+        <p className="case-question">{e.question}</p>
 
-        <section className="card panel">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Scores</div>
-              <h2 className="panel-title">Metrics</h2>
+        <div className="case-answer-head">
+          <span className="panel-kicker">Response</span>
+          <span className="panel-stamp">{e.tokenUsage ?? '—'} tokens</span>
+        </div>
+        <p className="case-answer-text">{e.answer}</p>
+      </section>
+
+      <div className="case-grid">
+        <div className="case-main">
+          <section className="case-section" aria-label="Retrieved chunks">
+            <div className="case-section-head">
+              <div>
+                <div className="panel-kicker">Retrieval</div>
+                <h2 className="case-section-title">Retrieved evidence</h2>
+              </div>
+              <span className="panel-stamp">{plural(e.retrievedChunkIds.length, 'passage')}</span>
             </div>
-            <span className="badge">{e.retrievalQuality ?? 'No quality label'}</span>
+
+            {e.retrievalScores.length ? (
+              <ul className="score-list">
+                {e.retrievalScores.map((score, i) => (
+                  <li key={i} className="score-item">
+                    <span className="score-rank">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="score-track" aria-hidden="true">
+                      <span style={{ width: `${Math.max(2, (score / maxScore) * 100)}%` }} />
+                    </span>
+                    <span className="mono small score-value">{score.toFixed(3)}</span>
+                    <code className="chip-code">{e.retrievedChunkIds[i] ?? '—'}</code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="small faint">No retrieval scores recorded.</p>
+            )}
+
+            {e.retrievedDocumentIds.length ? (
+              <div className="chip-row">
+                {e.retrievedDocumentIds.map((docId) => (
+                  <code className="chip-code" key={docId}>
+                    {docId}
+                  </code>
+                ))}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="case-section" aria-label="Hallucination findings">
+            <div className="case-section-head">
+              <div>
+                <div className="panel-kicker">Grounding</div>
+                <h2 className="case-section-title">Hallucination findings</h2>
+              </div>
+              <span className={`badge${e.hallucinationFindings.length ? ' badge-failed' : ''}`}>
+                {e.hallucinationFindings.length}
+              </span>
+            </div>
+            {e.hallucinationFindings.length ? (
+              <ol className="event-list event-list-danger">
+                {e.hallucinationFindings.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ol>
+            ) : (
+              <p className="small faint">None recorded.</p>
+            )}
+          </section>
+
+          <div className="case-loop-grid">
+            <section className="case-section" aria-label="Self-RAG decisions">
+              <div className="case-section-head">
+                <div>
+                  <div className="panel-kicker">Control loop</div>
+                  <h2 className="case-section-title">Self-RAG decisions</h2>
+                </div>
+                <span className="badge">{e.selfRagDecisions.length}</span>
+              </div>
+              {e.selfRagDecisions.length ? (
+                <ol className="event-list">
+                  {e.selfRagDecisions.map((d, i) => (
+                    <li key={i}>{d}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="small faint">No decisions recorded.</p>
+              )}
+            </section>
+
+            <section className="case-section" aria-label="CRAG actions">
+              <div className="case-section-head">
+                <div>
+                  <div className="panel-kicker">Control loop</div>
+                  <h2 className="case-section-title">CRAG actions</h2>
+                </div>
+                <span className="badge">{e.cragActions.length}</span>
+              </div>
+              {e.cragActions.length ? (
+                <ol className="event-list">
+                  {e.cragActions.map((d, i) => (
+                    <li key={i}>{d}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="small faint">No actions recorded.</p>
+              )}
+            </section>
           </div>
-          <div className="panel-body">
+        </div>
+
+        <aside className="case-side">
+          <section className="record-panel" aria-label="Evaluation metrics">
+            <div className="aside-head">
+              <h2 className="aside-title">Metrics</h2>
+              <span className="badge">{e.retrievalQuality ?? 'No quality label'}</span>
+            </div>
             <dl className="fact-list fact-list-tight">
               <div className="fact fact-meter">
                 <dt>Faithfulness</dt>
                 <dd>
-                  <span className="mono">{pct(e.faithfulnessScore)}</span>
+                  <span className="mono">{asPercent(e.faithfulnessScore)}</span>
                   {meter(e.faithfulnessScore)}
                 </dd>
               </div>
               <div className="fact fact-meter">
                 <dt>Answer relevancy</dt>
                 <dd>
-                  <span className="mono">{pct(e.answerRelevancyScore)}</span>
+                  <span className="mono">{asPercent(e.answerRelevancyScore)}</span>
                   {meter(e.answerRelevancyScore)}
                 </dd>
               </div>
               <div className="fact fact-meter">
                 <dt>Context precision</dt>
                 <dd>
-                  <span className="mono">{pct(e.contextPrecision)}</span>
+                  <span className="mono">{asPercent(e.contextPrecision)}</span>
                   {meter(e.contextPrecision)}
                 </dd>
               </div>
               <div className="fact fact-meter">
                 <dt>Context recall</dt>
                 <dd>
-                  <span className="mono">{pct(e.contextRecall)}</span>
+                  <span className="mono">{asPercent(e.contextRecall)}</span>
                   {meter(e.contextRecall)}
                 </dd>
               </div>
               <div className="fact fact-meter">
                 <dt>Answer correctness</dt>
                 <dd>
-                  <span className="mono">{pct(e.answerCorrectness)}</span>
+                  <span className="mono">{asPercent(e.answerCorrectness)}</span>
                   {meter(e.answerCorrectness, 'success')}
                 </dd>
               </div>
@@ -162,108 +247,8 @@ export function EvaluationDetailPage() {
                 <dd className="mono">{e.estimatedCost !== null ? `$${e.estimatedCost.toFixed(4)}` : '—'}</dd>
               </div>
             </dl>
-          </div>
-        </section>
-
-        <section className="card panel">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Retrieval</div>
-              <h2 className="panel-title">Retrieved chunks</h2>
-            </div>
-            <span className="panel-stamp">{plural(e.retrievedChunkIds.length, 'passage')}</span>
-          </div>
-          <div className="panel-body">
-            {e.retrievalScores.length ? (
-              <ul className="score-list">
-                {e.retrievalScores.map((score, i) => (
-                  <li key={i} className="score-item">
-                    <span className="score-rank">{String(i + 1).padStart(2, '0')}</span>
-                    <span className="score-track" aria-hidden="true">
-                      <span style={{ width: `${Math.max(2, (score / maxScore) * 100)}%` }} />
-                    </span>
-                    <span className="mono small">{score.toFixed(3)}</span>
-                    <code className="chip-code">{e.retrievedChunkIds[i] ?? '—'}</code>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="small faint">No retrieval scores recorded.</p>
-            )}
-            {e.retrievedDocumentIds.length ? (
-              <div className="chip-row">
-                {e.retrievedDocumentIds.map((docId) => (
-                  <code className="chip-code" key={docId}>
-                    {docId}
-                  </code>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="card panel">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Grounding</div>
-              <h2 className="panel-title">Hallucination findings</h2>
-            </div>
-            <span className="badge">{e.hallucinationFindings.length}</span>
-          </div>
-          <div className="panel-body">
-            {e.hallucinationFindings.length ? (
-              <ol className="event-list event-list-danger">
-                {e.hallucinationFindings.map((c, i) => (
-                  <li key={i}>{c}</li>
-                ))}
-              </ol>
-            ) : (
-              <p className="small faint">None recorded.</p>
-            )}
-          </div>
-        </section>
-
-        <section className="card panel">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Control loop</div>
-              <h2 className="panel-title">Self-RAG decisions</h2>
-            </div>
-            <span className="badge">{e.selfRagDecisions.length}</span>
-          </div>
-          <div className="panel-body">
-            {e.selfRagDecisions.length ? (
-              <ol className="event-list">
-                {e.selfRagDecisions.map((d, i) => (
-                  <li key={i}>{d}</li>
-                ))}
-              </ol>
-            ) : (
-              <p className="small faint">No decisions recorded.</p>
-            )}
-          </div>
-        </section>
-
-        <section className="card panel">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Control loop</div>
-              <h2 className="panel-title">CRAG actions</h2>
-            </div>
-            <span className="badge">{e.cragActions.length}</span>
-          </div>
-          <div className="panel-body">
-            {e.cragActions.length ? (
-              <ol className="event-list">
-                {e.cragActions.map((d, i) => (
-                  <li key={i}>{d}</li>
-                ))}
-              </ol>
-            ) : (
-              <p className="small faint">No actions recorded.</p>
-            )}
-          </div>
-        </section>
+          </section>
+        </aside>
       </div>
     </div>
   );

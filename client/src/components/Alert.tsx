@@ -3,7 +3,7 @@ import { CloseIcon } from './icons';
 
 type Tone = 'error' | 'success' | 'info' | 'warning';
 
-const ICONS: Record<Tone, string> = { error: '!', success: '✓', info: 'i', warning: '!' };
+const CODES: Record<Tone, string> = { error: 'ERR', success: 'OK', info: 'INFO', warning: 'WARN' };
 
 export function Alert({
   tone = 'info',
@@ -18,12 +18,12 @@ export function Alert({
 }) {
   return (
     <div className={`alert alert-${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
-      <span className="alert-marker" aria-hidden="true">
-        {ICONS[tone]}
+      <span className="alert-code" aria-hidden="true">
+        {CODES[tone]}
       </span>
       <div className="alert-body">
         {title ? <div className="alert-title">{title}</div> : null}
-        {children}
+        <div className="alert-text">{children}</div>
       </div>
       {onDismiss ? (
         <button type="button" className="alert-close" onClick={onDismiss} aria-label="Dismiss">

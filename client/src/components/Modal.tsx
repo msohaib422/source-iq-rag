@@ -4,10 +4,8 @@ import { CloseIcon } from './icons';
 /**
  * Dialog primitive.
  *
- * Keeps the original contract (open/title/onClose/children/footer) and adds the
- * accessibility plumbing a modal needs: labelled dialog semantics, Escape to
- * close, focus moved in on open and restored on close, and a scroll lock while
- * it is up.
+ * Labelled dialog semantics, Escape to close, focus moved in on open and
+ * restored on close, and a scroll lock while it is up.
  */
 export function Modal({
   open,
@@ -57,9 +55,14 @@ export function Modal({
       }}
     >
       <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+        <span className="modal-tick modal-tick-tl" aria-hidden="true" />
+        <span className="modal-tick modal-tick-br" aria-hidden="true" />
         <div className="modal-head">
+          <span className="modal-kicker" aria-hidden="true">
+            Confirmation slip
+          </span>
           <h2 className="modal-title">{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog">
+          <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="Close dialog">
             <CloseIcon />
           </button>
         </div>

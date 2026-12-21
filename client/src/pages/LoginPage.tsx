@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { Alert } from '../components/Alert';
 import { Brand } from '../components/Brand';
-import { MoonIcon, SourceGlyph, SunIcon } from '../components/icons';
+import { ArrowRightIcon, MoonIcon, SunIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -39,64 +39,65 @@ export function LoginPage() {
 
   return (
     <div className="auth-page">
-      <section className="auth-editorial" aria-label="SourceIQ">
-        <div className="auth-editorial-top">
+      <section className="auth-plate" aria-label="SourceIQ">
+        <div className="auth-plate-top">
           <Brand />
-          <span className="panel-stamp">Admin access · v1</span>
+          <span className="auth-plate-code">Access / 00</span>
         </div>
 
         <div className="auth-statement">
-          <span className="auth-glyph" aria-hidden="true">
-            <SourceGlyph />
-          </span>
-          <p className="eyebrow">
-            <span className="eyebrow-mark" aria-hidden="true" /> Source intelligence
+          <p className="auth-overline">
+            <span className="kicker-tick" aria-hidden="true" />
+            Source intelligence
           </p>
-          <p className="auth-statement-line">
+          <p className="auth-line">
             Every answer
             <br />
-            traces back to
+            traces back
             <br />
-            <em>a source.</em>
+            to <em>a source.</em>
           </p>
           <p className="auth-lede">
-            SourceIQ turns your documents into an answerable knowledge base: local embeddings, cited retrieval
-            and a desk built for inspection.
+            SourceIQ turns a document library into an answerable knowledge base: local embeddings, cited
+            retrieval and a desk built for inspection.
           </p>
         </div>
 
-        <div className="auth-editorial-foot">
-          <span>BAAI/bge-small-en-v1.5</span>
-          <span aria-hidden="true">·</span>
+        <div className="auth-plate-foot">
+          <span>bge-small-en-v1.5</span>
+          <span aria-hidden="true">/</span>
           <span>384 dims</span>
-          <span aria-hidden="true">·</span>
-          <span>Cited answers</span>
+          <span aria-hidden="true">/</span>
+          <span>Cited retrieval</span>
+          <span className="auth-plate-year">MMXXVI</span>
         </div>
       </section>
 
-      <section className="auth-form-panel">
-        <button
-          type="button"
-          className="icon-btn auth-theme"
-          onClick={toggleTheme}
-          aria-label="Toggle theme"
-          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-        >
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </button>
+      <section className="auth-access">
+        <div className="auth-access-top">
+          <span className="auth-mobile-brand">
+            <Brand />
+          </span>
+          <span className="auth-access-note">Restricted · single administrator</span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleTheme}
+            aria-label="Toggle theme"
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
 
         <div className="auth-card">
-          <div className="auth-mobile-brand">
-            <Brand />
-          </div>
           <div className="auth-head">
-            <span className="eyebrow">
-              <span className="eyebrow-index">00</span>
-              <span className="eyebrow-mark" aria-hidden="true" />
+            <div className="page-kicker">
+              <span className="kicker-tick" aria-hidden="true" />
               Sign in
-            </span>
-            <h1 className="auth-title">Admin sign in</h1>
-            <p className="auth-sub">Manage documents, chunks and system diagnostics.</p>
+            </div>
+            <h1 className="auth-title">Admin access</h1>
+            <p className="auth-sub">Manage the library, inspect chunks and read the system diagnostics.</p>
           </div>
 
           {error ? (
@@ -136,14 +137,20 @@ export function LoginPage() {
               {fieldErrors.password ? <span className="field-error">{fieldErrors.password}</span> : null}
             </div>
 
-            <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+            <button type="submit" className="btn btn-primary btn-block auth-submit" disabled={busy}>
               {busy ? <Spinner /> : null} Sign in
+              {busy ? null : <ArrowRightIcon />}
             </button>
           </form>
 
           <p className="auth-foot">
             Public chat is open. Administrative routes are guarded server-side.
           </p>
+        </div>
+
+        <div className="auth-access-foot">
+          <span>SourceIQ / Field station</span>
+          <span>Local embeddings · Atlas vector search</span>
         </div>
       </section>
     </div>

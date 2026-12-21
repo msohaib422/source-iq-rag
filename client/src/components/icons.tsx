@@ -266,3 +266,19 @@ export function LogoutIcon() {
     </IconBase>
   );
 }
+
+export function SendIcon() {
+  return <IconBase d="M12 19V5M6 11l6-6 6 6" />;
+}
+
+export function StopIcon() {
+  return (
+    <IconBase>
+      <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
+export function CornerIcon() {
+  return <IconBase d="M4 9V4h5M20 15v5h-5" />;
+}

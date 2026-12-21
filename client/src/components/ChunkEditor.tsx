@@ -1,19 +1,8 @@
 import { useState } from 'react';
 import { api, ApiError } from '../api/client';
 import type { Chunk } from '../api/types';
+import { shortUrl } from '../lib/format';
 import { Spinner } from './Spinner';
-
-/** Compact a URL for a badge label: host + path, JS-truncated. */
-function shortUrl(raw: string): string {
-  try {
-    const u = new URL(raw);
-    const path = u.pathname === '/' ? '' : u.pathname;
-    const s = `${u.hostname.replace(/^www\./, '')}${path}`;
-    return s.length > 40 ? `${s.slice(0, 39)}…` : s;
-  } catch {
-    return raw.length > 40 ? `${raw.slice(0, 39)}…` : raw;
-  }
-}
 
 /**
  * Chunk viewer/editor.
@@ -66,110 +55,119 @@ export function ChunkEditor({
   }
 
   return (
-    <div className="chunk" data-testid="chunk" data-chunk-id={chunk.id}>
-      <div className="chunk-head">
+    <article className="chunk" data-testid="chunk" data-chunk-id={chunk.id}>
+      <div className="chunk-rail">
         <span className="chunk-num">#{String(chunk.ordinal + 1).padStart(3, '0')}</span>
-        {chunk.page ? <span className="badge">page {chunk.page}</span> : null}
-        {chunk.pageUrl ? (
-          <a
-            className="badge"
-            href={chunk.pageUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={chunk.pageTitle ? `${chunk.pageTitle} — ${chunk.pageUrl}` : chunk.pageUrl}
-            data-testid="chunk-page-url"
-          >
-            {shortUrl(chunk.pageUrl)}
-          </a>
-        ) : null}
+        {chunk.page ? <span className="chunk-fact">p. {chunk.page}</span> : null}
+        <span className="chunk-fact">{chunk.text.length} ch</span>
         {chunk.edited ? (
-          <span className="badge badge-edited" data-testid="chunk-edited-badge">
+          <span className="chunk-fact chunk-fact-edited" data-testid="chunk-edited-badge">
             edited
           </span>
         ) : null}
-        <span className="spacer" />
-        <span className="faint small nowrap chunk-size">
-          {chunk.text.length} chars
-          {chunk.charStart !== null ? ` · [${chunk.charStart}–${chunk.charEnd ?? ''}]` : ''}
-        </span>
       </div>
 
-      {error ? (
-        <div className="chunk-error">
-          <div className="alert alert-error" role="alert">
-            <span className="alert-marker" aria-hidden="true">
-              !
+      <div className="chunk-main">
+        <div className="chunk-head">
+          {chunk.pageUrl ? (
+            <a
+              className="badge"
+              href={chunk.pageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={chunk.pageTitle ? `${chunk.pageTitle} — ${chunk.pageUrl}` : chunk.pageUrl}
+              data-testid="chunk-page-url"
+            >
+              {shortUrl(chunk.pageUrl)}
+            </a>
+          ) : (
+            <span className="badge">{chunk.sourceType === 'website' ? 'web passage' : 'pdf passage'}</span>
+          )}
+          {chunk.charStart !== null ? (
+            <span className="chunk-range">
+              [{chunk.charStart}–{chunk.charEnd ?? ''}]
             </span>
-            <div className="alert-body">{error}</div>
-          </div>
+          ) : null}
         </div>
-      ) : null}
 
-      {editing ? (
-        <>
-          <div className="chunk-body editing">
-            <textarea
-              className="textarea"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              aria-label={`Edit chunk ${chunk.ordinal + 1}`}
-              data-testid="chunk-textarea"
-              rows={8}
-            />
-            <p className="field-hint mt">
-              Saving re-embeds this text with {`BAAI/bge-small-en-v1.5`} (384 dims) so vector search stays accurate.
-            </p>
+        {error ? (
+          <div className="chunk-error">
+            <div className="alert alert-error" role="alert">
+              <span className="alert-code" aria-hidden="true">
+                ERR
+              </span>
+              <div className="alert-body">{error}</div>
+            </div>
           </div>
-          <div className="chunk-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void save()}
-              disabled={busy !== null || draft.trim().length === 0}
-              data-testid="chunk-save"
-            >
-              {busy === 'save' ? <Spinner /> : null} Save & re-embed
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setDraft(chunk.text);
-                setEditing(false);
-                setError(null);
-              }}
-              disabled={busy !== null}
-            >
-              Cancel
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="chunk-body">{chunk.text}</div>
-          {readOnly ? null : (
+        ) : null}
+
+        {editing ? (
+          <>
+            <div className="chunk-body editing">
+              <textarea
+                className="textarea"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                aria-label={`Edit chunk ${chunk.ordinal + 1}`}
+                data-testid="chunk-textarea"
+                rows={8}
+              />
+              <p className="field-hint mt">
+                Saving re-embeds this text with {`BAAI/bge-small-en-v1.5`} (384 dims) so vector search stays
+                accurate.
+              </p>
+            </div>
             <div className="chunk-actions">
               <button
                 type="button"
-                className="btn btn-sm"
-                onClick={() => setEditing(true)}
-                data-testid="chunk-edit"
+                className="btn btn-primary btn-sm"
+                onClick={() => void save()}
+                disabled={busy !== null || draft.trim().length === 0}
+                data-testid="chunk-save"
               >
-                Edit
+                {busy === 'save' ? <Spinner /> : null} Save & re-embed
               </button>
               <button
                 type="button"
-                className="btn btn-sm btn-danger"
-                onClick={() => void remove()}
+                className="btn btn-sm"
+                onClick={() => {
+                  setDraft(chunk.text);
+                  setEditing(false);
+                  setError(null);
+                }}
                 disabled={busy !== null}
-                data-testid="chunk-delete"
               >
-                {busy === 'delete' ? <Spinner /> : null} Delete chunk
+                Cancel
               </button>
             </div>
-          )}
-        </>
-      )}
-    </div>
+          </>
+        ) : (
+          <>
+            <div className="chunk-body">{chunk.text}</div>
+            {readOnly ? null : (
+              <div className="chunk-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setEditing(true)}
+                  data-testid="chunk-edit"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => void remove()}
+                  disabled={busy !== null}
+                  data-testid="chunk-delete"
+                >
+                  {busy === 'delete' ? <Spinner /> : null} Delete chunk
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </article>
   );
 }

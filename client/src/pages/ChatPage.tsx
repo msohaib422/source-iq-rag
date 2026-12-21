@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError, streamChat } from '../api/client';
-import type { ChatMessage } from '../api/types';
+import type { ChatMessage, Citation } from '../api/types';
 import { Alert } from '../components/Alert';
-import { MessageAvatar } from '../components/MessageAvatar';
-import { SourceGlyph } from '../components/icons';
+import { CitationList } from '../components/CitationList';
+import { SendIcon, StopIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks';
@@ -21,8 +21,6 @@ import { useAsync } from '../hooks';
  * Contract with the server: the pipeline already does this for answers it
  * returns or streams, this only guards older or non-API answers.
  */
-
-/** Bracket styles models emit: ASCII [], full-width ［］【】. */
 const CITATION_MARKER =
   /(?:[\[［【]\s*\d{1,2}\s*[\]］】])+|[\[［【]\s*\d{1,2}(?:\s*[,;]\s*\d{1,2})+\s*[\]］】]|[\[［【]\s*\d{1,2}\s*[-–—]\s*\d{1,2}\s*[\]］】]/g;
 
@@ -56,7 +54,7 @@ function cleanAnswerForDisplay(answer: string): string {
   return cleaned || answer.trim();
 }
 
-/** Render the answer as markdown (sources and their numbering are not shown in chat). */
+/** Render the answer as markdown (the source markers are shown as citations instead). */
 function AnswerBody({ content }: { content: string }) {
   return (
     <div className="msg-content">
@@ -68,6 +66,7 @@ function AnswerBody({ content }: { content: string }) {
 export function ChatPage() {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
   // The admin uses the same chat to test the RAG system, and additionally gets
   // the library scope picker, source links and retrieval diagnostics. Anonymous
   // visitors see the question-and-answer experience only.
@@ -76,6 +75,7 @@ export function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const [streamingAnswer, setStreamingAnswer] = useState('');
+  const [streamingCitations, setStreamingCitations] = useState<Citation[]>([]);
   const [sending, setSending] = useState(false);
   /**
    * True until the answer has been committed to `messages` (or the stream
@@ -83,9 +83,7 @@ export function ChatPage() {
    * frame the server may still be finishing bookkeeping - on an unanswered
    * question it records the query before closing the stream - so the response
    * is still open while the answer is already on screen. The streaming bubble
-   * must disappear when the answer lands, not when the socket closes,
-   * otherwise its empty branch re-renders as a "Searching your documents…"
-   * spinner underneath the finished answer.
+   * must disappear when the answer lands, not when the socket closes.
    */
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +117,7 @@ export function ChatPage() {
       setSending(true);
       setStreaming(true);
       setStreamingAnswer('');
+      setStreamingCitations([]);
 
       const localUserMessage: ChatMessage = {
         id: `local-${Date.now()}`,
@@ -142,23 +141,24 @@ export function ChatPage() {
             ...(selectedDocumentIds.length ? { documentIds: selectedDocumentIds } : {}),
           },
           {
+            onCitations: (data) => setStreamingCitations(data.citations),
             onDelta: (delta) => {
               accumulated += delta;
               setStreamingAnswer(accumulated);
             },
-            onDone: () => {
+            onDone: (data) => {
               setMessages((prev) => [
                 ...prev,
                 {
                   id: `assistant-${Date.now()}`,
                   role: 'assistant',
                   content: accumulated,
-                  // Sources are not displayed in chat.
-                  citations: [],
+                  citations: data.citations ?? [],
                   createdAt: new Date().toISOString(),
                 },
               ]);
               setStreamingAnswer('');
+              setStreamingCitations([]);
               // The answer is in `messages`: stop showing the streaming bubble
               // now, rather than waiting for the response to close.
               setStreaming(false);
@@ -194,56 +194,19 @@ export function ChatPage() {
   }
 
   const readyDocs = documents.data?.documents ?? [];
-  return (
-    <div className={`page chat-page chat-layout${isAdmin ? '' : ' chat-layout-full'}`}>
-      {isAdmin ? (
-        <aside className="chat-sidebar">
-          <div className="card chat-side-card">
-            <div className="chat-side-head">
-              <span className="chat-side-mark" aria-hidden="true">
-                <SourceGlyph />
-              </span>
-              <div>
-                <div className="chat-side-name">SourceIQ</div>
-                <div className="chat-side-sub faint">Answers cite your documents</div>
-              </div>
-            </div>
-            <h3 className="panel-label">Scope</h3>
-            {documents.loading ? (
-              <Spinner />
-            ) : readyDocs.length === 0 ? (
-              <p className="small faint">No indexed documents yet. Upload a PDF first.</p>
-            ) : (
-              <div className="scope-list">
-                {readyDocs.map((doc) => (
-                  <label key={doc.id} className="scope-option">
-                    <input
-                      type="checkbox"
-                      checked={selectedDocumentIds.includes(doc.id)}
-                      onChange={() => toggleDocument(doc.id)}
-                    />
-                    <span className="truncate" title={doc.title}>
-                      {doc.title}
-                    </span>
-                  </label>
-                ))}
-                <div className="scope-foot">
-                  <span className="scope-count">
-                    {selectedDocumentIds.length} / {readyDocs.length} in scope
-                  </span>
-                  {selectedDocumentIds.length > 0 ? (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedDocumentIds([])}>
-                      Clear
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            )}
-          </div>
-        </aside>
-      ) : null}
+  const sourceCount = selectedDocumentIds.length;
 
-      <section className="chat-panel">
+  return (
+    <div className={`chat-page${isAdmin ? ' chat-with-scope' : ''}`}>
+      <div className="chat-column">
+        <header className="chat-intro">
+          <span className="chat-intro-label">
+            <span className="kicker-tick" aria-hidden="true" />
+            {isAdmin ? 'Reading room / 06' : 'Reading room / public'}
+          </span>
+          <span className="chat-intro-note">No history · each session starts fresh</span>
+        </header>
+
         {error ? (
           <div className="chat-alert">
             <Alert tone="error" title="Chat error" onDismiss={() => setError(null)}>
@@ -254,72 +217,91 @@ export function ChatPage() {
 
         <div className="chat-messages" data-testid="chat-messages">
           {messages.length === 0 && !sending ? (
-            // Deliberate minimal empty state: the conversation area keeps its
-            // height and the composer stays anchored at the bottom.
             <div className="chat-empty">
-              <div className="chat-empty-inner">
-                <div className="chat-empty-mark" aria-hidden="true">
-                  <span className="chat-empty-ring" />
-                  <SourceGlyph />
-                </div>
-                <h2 className="chat-empty-title">Ask the source.</h2>
-                <p className="chat-empty-hint">
-                  No messages yet — answers are drawn from your indexed documents and will appear here with
-                  their sources.
-                </p>
+              <p className="chat-empty-index" aria-hidden="true">
+                00 / Session
+              </p>
+              <h2 className="chat-empty-title">
+                Ask <em>the source.</em>
+              </h2>
+              <p className="chat-empty-hint">
+                Answers are assembled from the indexed library and trace back to the passages they cite.
+              </p>
+              <div className="chat-empty-lines" aria-hidden="true">
+                <span />
+                <span />
+                <span />
               </div>
             </div>
           ) : null}
 
           <div className="chat-thread">
             {messages.map((message) => (
-              <div
+              <article
                 key={message.id}
-                className={`msg msg-${message.role}`}
+                className={`turn turn-${message.role}`}
                 data-testid={`message-${message.role}`}
               >
-                <MessageAvatar role={message.role} />
-                <div className="msg-body">
-                  <div className="msg-role">{message.role === 'user' ? 'You' : 'SourceIQ'}</div>
+                <div className="turn-role">
+                  {message.role === 'user' ? 'Query' : 'SourceIQ · Response'}
+                </div>
+                <div className="turn-body">
                   {message.role === 'user' ? (
                     <div className="msg-content">{message.content}</div>
                   ) : (
-                    <AnswerBody content={message.content} />
+                    <>
+                      <AnswerBody content={message.content} />
+                      <CitationList
+                        citations={message.citations}
+                        showDiagnostics={isAdmin}
+                        {...(isAdmin
+                          ? {
+                              onOpenDocument: (documentId: string, chunkId: string) =>
+                                navigate(`/admin/documents/${documentId}?chunk=${chunkId}`),
+                            }
+                          : {})}
+                      />
+                    </>
                   )}
                 </div>
-              </div>
+              </article>
             ))}
 
             {streaming ? (
-              <div className="msg msg-assistant" data-testid="message-streaming">
-                <MessageAvatar role="assistant" />
-                <div className="msg-body">
-                  <div className="msg-role">SourceIQ</div>
+              <article className="turn turn-assistant" data-testid="message-streaming">
+                <div className="turn-role">SourceIQ · Response</div>
+                <div className="turn-body">
                   {streamingAnswer ? (
-                    // Streamed text is rendered by the same component as the
-                    // finished answer, so the layout never shifts when the
-                    // stream completes.
-                    <AnswerBody content={streamingAnswer} />
+                    <>
+                      <AnswerBody content={streamingAnswer} />
+                      {streamingCitations.length ? (
+                        <div className="stream-sources">
+                          <span className="stream-sources-label">Sources retrieved</span>
+                          <span className="stream-sources-count">{streamingCitations.length}</span>
+                        </div>
+                      ) : null}
+                    </>
                   ) : (
-                    <div className="row msg-pending">
-                      <Spinner label="Searching your documents and drafting an answer…" />
+                    <div className="turn-pending">
+                      <Spinner label="Searching the library and drafting an answer…" />
                     </div>
                   )}
                 </div>
-              </div>
+              </article>
             ) : null}
 
             <div ref={endRef} />
           </div>
         </div>
 
-        <form className="chat-composer" onSubmit={onSubmit}>
-          <div className="composer-row">
-            <span className="composer-prompt" aria-hidden="true">
-              ›
-            </span>
+        <form className="composer" onSubmit={onSubmit}>
+          <div className="composer-frame">
+            <label className="composer-label" htmlFor="chat-question">
+              Query
+            </label>
             <textarea
-              className="textarea composer-input"
+              id="chat-question"
+              className="composer-input"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
@@ -328,7 +310,7 @@ export function ChatPage() {
                   void send(question);
                 }
               }}
-              placeholder="Ask a question about your documents…"
+              placeholder="Ask a question about the library…"
               aria-label="Your question"
               data-testid="chat-input"
               rows={1}
@@ -336,24 +318,74 @@ export function ChatPage() {
             />
             {sending ? (
               <button type="button" className="btn btn-danger composer-btn" onClick={() => abortRef.current?.abort()}>
-                Stop
+                <StopIcon /> Stop
               </button>
             ) : (
               <button type="submit" className="btn btn-primary composer-btn" disabled={question.trim().length === 0}>
-                Send
+                <SendIcon /> Send
               </button>
             )}
           </div>
           <div className="composer-meta" aria-hidden="true">
             <span>
-              <kbd>Enter</kbd> to send
+              <kbd>Enter</kbd> send
             </span>
             <span>
-              <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
+              <kbd>Shift</kbd> + <kbd>Enter</kbd> new line
+            </span>
+            <span className="composer-scope-note">
+              {sourceCount > 0 ? `${sourceCount} sources in scope` : 'Whole library in scope'}
             </span>
           </div>
         </form>
-      </section>
+      </div>
+
+      {isAdmin ? (
+        <aside className="scope-rail" aria-label="Retrieval scope">
+          <div className="scope-head">
+            <h2 className="scope-title">Scope</h2>
+            <span className="scope-count-label">
+              {sourceCount} / {readyDocs.length}
+            </span>
+          </div>
+          <p className="scope-note">
+            Restrict retrieval to specific sources. With nothing selected, the whole library is searched.
+          </p>
+
+          {documents.loading ? (
+            <div className="scope-loading">
+              <Spinner />
+            </div>
+          ) : readyDocs.length === 0 ? (
+            <p className="scope-empty">No indexed documents yet. Upload a PDF first.</p>
+          ) : (
+            <div className="scope-list">
+              {readyDocs.map((doc) => (
+                <label key={doc.id} className="scope-option">
+                  <input
+                    type="checkbox"
+                    checked={selectedDocumentIds.includes(doc.id)}
+                    onChange={() => toggleDocument(doc.id)}
+                    aria-label={doc.title}
+                  />
+                  <span className="scope-kind" aria-hidden="true">
+                    {doc.sourceType === 'website' ? 'WEB' : 'PDF'}
+                  </span>
+                  <span className="scope-title truncate" title={doc.title}>
+                    {doc.title}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          {sourceCount > 0 ? (
+            <button type="button" className="btn btn-sm scope-clear" onClick={() => setSelectedDocumentIds([])}>
+              Clear scope
+            </button>
+          ) : null}
+        </aside>
+      ) : null}
     </div>
   );
 }

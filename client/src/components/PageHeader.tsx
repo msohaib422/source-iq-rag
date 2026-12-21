@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 
 /**
- * The page intro shared by every administrative screen: a section index, a
- * short kicker, the display title, one supporting line and the page actions.
+ * The editorial page header shared by the administrative screens.
  *
- * It is an editorial header, not another card: a single hairline closes it off
- * and an accent segment marks the start of the section.
+ * A margin folio, a kicker line, the display title, one supporting paragraph
+ * and the page actions - closed by a heavy rule. It is a heading, not a card:
+ * no container, no shadow, no rounded surface.
  */
 export function PageHeader({
-  index,
+  folio,
   kicker,
   title,
   subtitle,
@@ -17,7 +17,7 @@ export function PageHeader({
   afterTitle,
 }: {
   /** Two-digit section number, e.g. "02". */
-  index: string;
+  folio: string;
   kicker: string;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -27,19 +27,21 @@ export function PageHeader({
   afterTitle?: ReactNode;
 }) {
   return (
-    <header className="page-intro">
-      <div className="page-intro-main">
+    <header className="page-head">
+      <span className="page-folio" aria-hidden="true">
+        {folio}
+      </span>
+      <div className="page-head-main">
         {back ? <div className="page-back">{back}</div> : null}
-        <div className="eyebrow">
-          <span className="eyebrow-index">{index}</span>
-          <span className="eyebrow-mark" aria-hidden="true" />
+        <div className="page-kicker">
+          <span className="kicker-tick" aria-hidden="true" />
           <span>{kicker}</span>
         </div>
         <h1 className="page-title">{title}</h1>
         {afterTitle}
-        {subtitle ? <p className="page-sub">{subtitle}</p> : null}
+        {subtitle ? <p className="page-lede">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="page-intro-actions">{actions}</div> : null}
+      {actions ? <div className="page-head-actions">{actions}</div> : null}
     </header>
   );
 }

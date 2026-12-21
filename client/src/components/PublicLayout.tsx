@@ -1,53 +1,40 @@
-import { Outlet, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { Outlet, NavLink } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
-import { Masthead } from './Masthead';
+import { Brand } from './Brand';
 import { MoonIcon, SunIcon } from './icons';
 
 /**
- * Public shell.
+ * Public shell: the reading room.
  *
- * Anonymous visitors never see administrative chrome: no navigation, no
- * statistics, no management. The masthead carries branding and the theme
- * control only. The /login route and the server-side authentication it guards
- * are untouched.
+ * No administrative chrome at all - identity, a quiet descriptor and the
+ * theme control. The chat itself owns the rest of the screen.
  */
 export function PublicLayout() {
-  const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const navigate = useNavigate();
 
   return (
-    <div className="app-shell">
-      <Masthead
-        actions={
-          <>
-            {user ? (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  logout();
-                  navigate('/', { replace: true });
-                }}
-              >
-                Sign out
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            >
-              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            </button>
-          </>
-        }
-      />
+    <div className="reading-shell">
+      <header className="reading-top">
+        <NavLink to="/" className="brand-link" aria-label="SourceIQ home">
+          <Brand compact />
+        </NavLink>
+        <span className="reading-top-label" aria-hidden="true">
+          Public reading room
+        </span>
+        <div className="reading-top-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleTheme}
+            aria-label="Toggle theme"
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
+      </header>
 
-      <main className="app-main">
+      <main className="reading-main">
         <Outlet />
       </main>
     </div>

@@ -4,9 +4,10 @@ import type { QueryRecord } from '../api/types';
 import { Alert } from '../components/Alert';
 import { ConfirmDialog } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
-import { InboxIcon, QuoteIcon } from '../components/icons';
+import { QuoteIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAsync } from '../hooks';
+import { formatDateTime } from '../lib/format';
 
 /**
  * Queries Management.
@@ -149,10 +150,10 @@ export function QueriesPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page queries-page">
       <PageHeader
-        index="03"
-        kicker="Inquiries · Review desk"
+        folio="03"
+        kicker="Inquiries / Review desk"
         title="Queries"
         subtitle="Chat questions the assistant could not answer from the indexed documents. Mark them as indexed once handled, or discard them."
       />
@@ -173,30 +174,21 @@ export function QueriesPage() {
         </Alert>
       ) : (
         <>
-          <div className="stat-grid query-ledger mb">
-            <div className="card stat-card">
-              <div className="stat-top">
-                <span className="stat-label">Pending review</span>
-                <span className="stat-code">Q·01</span>
-              </div>
-              <span className="stat-value">{counts?.pending ?? pending.length}</span>
-              <span className="stat-hint">Unanswered questions</span>
+          <div className="queue-summary" aria-label="Query totals">
+            <div className="queue-figure">
+              <span className="queue-figure-label">Pending review</span>
+              <span className="queue-figure-value">{counts?.pending ?? pending.length}</span>
+              <span className="queue-figure-hint">Unanswered questions</span>
             </div>
-            <div className="card stat-card">
-              <div className="stat-top">
-                <span className="stat-label">Indexed</span>
-                <span className="stat-code">Q·02</span>
-              </div>
-              <span className="stat-value">{counts?.indexed ?? indexed.length}</span>
-              <span className="stat-hint">Handled records</span>
+            <div className="queue-figure">
+              <span className="queue-figure-label">Indexed</span>
+              <span className="queue-figure-value">{counts?.indexed ?? indexed.length}</span>
+              <span className="queue-figure-hint">Handled records</span>
             </div>
-            <div className="card stat-card">
-              <div className="stat-top">
-                <span className="stat-label">Total</span>
-                <span className="stat-code">Q·03</span>
-              </div>
-              <span className="stat-value">{counts?.total ?? list.length}</span>
-              <span className="stat-hint">Collected inquiries</span>
+            <div className="queue-figure">
+              <span className="queue-figure-label">Total</span>
+              <span className="queue-figure-value">{counts?.total ?? list.length}</span>
+              <span className="queue-figure-hint">Collected inquiries</span>
             </div>
           </div>
 
@@ -239,75 +231,77 @@ export function QueriesPage() {
             </div>
           ) : null}
 
-          <section className="card panel mb">
-            <div className="panel-head">
-              <div>
-                <div className="panel-kicker">Awaiting review</div>
-                <h2 className="panel-title">Pending</h2>
+          <div className="queries-grid">
+            <section className="queue queue-pending">
+              <div className="queue-head">
+                <div>
+                  <div className="panel-kicker">Awaiting review</div>
+                  <h2 className="queue-title">Pending</h2>
+                </div>
+                <span className="queue-count queue-count-pending" data-testid="pending-count">
+                  {counts?.pending ?? pending.length}
+                </span>
               </div>
-              <span className="badge badge-pending" data-testid="pending-count">
-                {counts?.pending ?? pending.length}
-              </span>
-            </div>
-            <div className="panel-body panel-body-flush">
-              {pending.length === 0 ? (
-                <div className="empty-state empty-state-compact">
-                  <div className="empty-ico" aria-hidden="true">
-                    <InboxIcon />
+              <div className="queue-body">
+                {pending.length === 0 ? (
+                  <div className="empty-state empty-state-compact">
+                    <div className="empty-ico" aria-hidden="true">
+                      <QuoteIcon />
+                    </div>
+                    <p className="empty-title">Nothing pending</p>
+                    <p className="empty-hint">Answerable questions never appear here.</p>
                   </div>
-                  <p className="empty-title">Nothing pending</p>
-                  <p className="empty-hint">Answerable questions never appear here.</p>
-                </div>
-              ) : (
-                <div className="doc-list" data-testid="query-list">
-                  {pending.map((query) => (
-                    <QueryRow
-                      key={query.id}
-                      query={query}
-                      busy={indexingId === query.id}
-                      selected={selected.has(query.id)}
-                      onToggle={toggleSelect}
-                      onIndexed={markIndexed}
-                      onDelete={setPendingDelete}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <section className="card panel">
-            <div className="panel-head">
-              <div>
-                <div className="panel-kicker">Handled</div>
-                <h2 className="panel-title">Indexed</h2>
+                ) : (
+                  <div className="query-list" data-testid="query-list">
+                    {pending.map((query) => (
+                      <QueryRow
+                        key={query.id}
+                        query={query}
+                        busy={indexingId === query.id}
+                        selected={selected.has(query.id)}
+                        onToggle={toggleSelect}
+                        onIndexed={markIndexed}
+                        onDelete={setPendingDelete}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-              <span className="badge badge-indexed" data-testid="indexed-count">
-                {counts?.indexed ?? indexed.length}
-              </span>
-            </div>
-            <div className="panel-body panel-body-flush">
-              {indexed.length === 0 ? (
-                <div className="empty-state empty-state-compact">
-                  <p className="empty-title">No indexed queries yet</p>
-                  <p className="empty-hint">Marked queries are kept here as a record.</p>
+            </section>
+
+            <section className="queue queue-indexed">
+              <div className="queue-head">
+                <div>
+                  <div className="panel-kicker">Handled</div>
+                  <h2 className="queue-title">Indexed</h2>
                 </div>
-              ) : (
-                <div className="doc-list" data-testid="query-list">
-                  {indexed.map((query) => (
-                    <QueryRow
-                      key={query.id}
-                      query={query}
-                      busy={false}
-                      selected={selected.has(query.id)}
-                      onToggle={toggleSelect}
-                      onDelete={setPendingDelete}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
+                <span className="queue-count queue-count-indexed" data-testid="indexed-count">
+                  {counts?.indexed ?? indexed.length}
+                </span>
+              </div>
+              <div className="queue-body">
+                {indexed.length === 0 ? (
+                  <div className="empty-state empty-state-compact">
+                    <p className="empty-title">No indexed queries yet</p>
+                    <p className="empty-hint">Marked queries are kept here as a record.</p>
+                  </div>
+                ) : (
+                  <div className="query-list" data-testid="query-list">
+                    {indexed.map((query) => (
+                      <QueryRow
+                        key={query.id}
+                        query={query}
+                        busy={false}
+                        selected={selected.has(query.id)}
+                        onToggle={toggleSelect}
+                        onDelete={setPendingDelete}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
         </>
       )}
 
@@ -354,7 +348,7 @@ function QueryRow({
   onDelete: (query: QueryRecord) => void;
 }) {
   return (
-    <div className="doc-row query-row" data-testid="query-row">
+    <article className={`query-row${query.status === 'indexed' ? ' query-row-indexed' : ''}`} data-testid="query-row">
       <input
         type="checkbox"
         className="row-check"
@@ -366,19 +360,19 @@ function QueryRow({
       <span className="query-mark" aria-hidden="true">
         <QuoteIcon />
       </span>
-      <span className="doc-info">
-        <span className="query-question" title={query.question}>
+      <div className="query-body">
+        <p className="query-question" title={query.question}>
           {query.question}
-        </span>
-        <span className="doc-meta">
-          <span>Submitted {new Date(query.createdAt).toLocaleString()}</span>
-          {query.status === 'indexed' ? <span>Indexed {new Date(query.updatedAt).toLocaleString()}</span> : null}
-        </span>
-      </span>
+        </p>
+        <div className="query-meta">
+          <span>Submitted {formatDateTime(query.createdAt)}</span>
+          {query.status === 'indexed' ? <span>Indexed {formatDateTime(query.updatedAt)}</span> : null}
+        </div>
+      </div>
       {/* The section heading already says "Pending", so only the Indexed state
           is flagged on the row itself. */}
       {query.status === 'indexed' ? <span className="badge badge-indexed">Indexed</span> : null}
-      <span className="doc-actions">
+      <div className="query-actions">
         {query.status === 'pending' && onIndexed ? (
           <button
             type="button"
@@ -401,7 +395,7 @@ function QueryRow({
         >
           Delete
         </button>
-      </span>
-    </div>
+      </div>
+    </article>
   );
 }

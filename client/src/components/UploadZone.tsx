@@ -32,10 +32,7 @@ export function UploadZone({ onUploaded }: { onUploaded: (result: UploadResult) 
       setProgress(0);
 
       try {
-        const result = await api.uploadDocument(
-          file,
-          (fraction) => setProgress(Math.round(fraction * 100)),
-        );
+        const result = await api.uploadDocument(file, (fraction) => setProgress(Math.round(fraction * 100)));
         // Transfer done — the server is now extracting, chunking and embedding.
         setPhase('indexing');
         setProgress(null);
@@ -82,7 +79,7 @@ export function UploadZone({ onUploaded }: { onUploaded: (result: UploadResult) 
   const busy = phase !== 'idle';
 
   return (
-    <div>
+    <div className="upload-unit">
       {error ? (
         <Alert tone="error" title="Upload problem" onDismiss={() => setError(null)}>
           {error}
@@ -113,31 +110,36 @@ export function UploadZone({ onUploaded }: { onUploaded: (result: UploadResult) 
         aria-label="Upload a PDF"
         data-testid="upload-zone"
       >
-        <div className="dz-icon" aria-hidden="true">
+        <span className="dz-mark" aria-hidden="true">
           {busy ? <Spinner size="lg" /> : <UploadIcon />}
-        </div>
-        <div className="dz-title">
-          {busy ? (phase === 'uploading' ? 'Uploading…' : 'Extracting, chunking & embedding…') : 'Drop a PDF here'}
-        </div>
-        <div className="dz-hint">
-          {busy ? (
-            filename ? (
-              <span className="mono">{filename}</span>
-            ) : null
-          ) : (
-            <>
-              or <span className="dz-browse">browse files</span> · PDF only · max 25 MB
-            </>
-          )}
-        </div>
+        </span>
+        <span className="dz-copy">
+          <span className="dz-title">
+            {busy ? (phase === 'uploading' ? 'Transferring…' : 'Extracting, chunking, embedding…') : 'Drop a PDF'}
+          </span>
+          <span className="dz-hint">
+            {busy ? (
+              filename ? (
+                <span className="mono">{filename}</span>
+              ) : null
+            ) : (
+              <>
+                or <span className="dz-browse">browse files</span> · PDF only · 25 MB max
+              </>
+            )}
+          </span>
+        </span>
+        <span className="dz-code" aria-hidden="true">
+          {busy ? (phase === 'uploading' ? `${progress ?? 0}%` : 'IDX') : 'IN / 01'}
+        </span>
 
         {busy ? (
-          <div className="progress">
-            <div
+          <span className="progress dz-progress">
+            <span
               className={`progress-bar${phase === 'indexing' ? ' indeterminate' : ''}`}
               style={{ width: `${progress ?? 100}%` }}
             />
-          </div>
+          </span>
         ) : null}
       </div>
 

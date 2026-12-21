@@ -5,6 +5,7 @@ import { EyeIcon, EyeOffIcon, KeyIcon, LockIcon, MoonIcon, PaletteIcon, SunIcon,
 import { Spinner } from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { formatDate, initials } from '../lib/format';
 
 /** A password field with its own reveal control, kept accessible by label. */
 function PasswordField({
@@ -126,37 +127,32 @@ export function SettingsPage() {
     }
   }
 
-  const monogram = user
-    ? user.name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((p) => p[0])
-        .join('')
-        .toUpperCase() || user.email.slice(0, 2).toUpperCase()
-    : 'SQ';
+  const monogram = initials(user?.name, user?.email);
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <PageHeader
-        index="05"
-        kicker="Preferences · Account"
+        folio="05"
+        kicker="Preferences / Account"
         title="Settings"
         subtitle="Manage your profile, password and the appearance of the desk."
       />
 
-      <div className="settings-grid">
-        <div className="settings-main">
-          <section className="card panel">
-            <div className="panel-head">
+      <div className="control-grid">
+        <div className="control-main">
+          <section className="control-section" aria-label="Appearance">
+            <div className="control-head">
+              <span className="control-index" aria-hidden="true">
+                01
+              </span>
               <div>
                 <div className="panel-kicker">
-                  <PaletteIcon /> 01 · Appearance
+                  <PaletteIcon /> Appearance
                 </div>
-                <h2 className="panel-title">Theme</h2>
+                <h2 className="control-title">Theme</h2>
               </div>
             </div>
-            <div className="panel-body">
+            <div className="control-body">
               <div className="theme-options" role="group" aria-label="Interface theme">
                 <button
                   type="button"
@@ -167,12 +163,16 @@ export function SettingsPage() {
                   <span className="theme-preview theme-preview-light" aria-hidden="true">
                     <span />
                     <span />
+                    <span />
                   </span>
                   <span className="theme-option-text">
                     <span className="theme-option-title">
                       <SunIcon /> Light
                     </span>
                     <span className="theme-option-sub">Warm paper, ink type</span>
+                  </span>
+                  <span className="theme-option-state" aria-hidden="true">
+                    {theme === 'light' ? '●' : '○'}
                   </span>
                 </button>
                 <button
@@ -184,28 +184,35 @@ export function SettingsPage() {
                   <span className="theme-preview theme-preview-dark" aria-hidden="true">
                     <span />
                     <span />
+                    <span />
                   </span>
                   <span className="theme-option-text">
                     <span className="theme-option-title">
                       <MoonIcon /> Dark
                     </span>
-                    <span className="theme-option-sub">Deep ink, signal accents</span>
+                    <span className="theme-option-sub">Night reading room</span>
+                  </span>
+                  <span className="theme-option-state" aria-hidden="true">
+                    {theme === 'dark' ? '●' : '○'}
                   </span>
                 </button>
               </div>
             </div>
           </section>
 
-          <section className="card panel">
-            <div className="panel-head">
+          <section className="control-section" aria-label="Profile">
+            <div className="control-head">
+              <span className="control-index" aria-hidden="true">
+                02
+              </span>
               <div>
                 <div className="panel-kicker">
-                  <UserIcon /> 02 · Profile
+                  <UserIcon /> Profile
                 </div>
-                <h2 className="panel-title">Admin profile</h2>
+                <h2 className="control-title">Admin profile</h2>
               </div>
             </div>
-            <div className="panel-body">
+            <div className="control-body">
               {profileNotice ? (
                 <Alert tone={profileNotice.tone} onDismiss={() => setProfileNotice(null)}>
                   {profileNotice.text}
@@ -249,16 +256,19 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section className="card panel">
-            <div className="panel-head">
+          <section className="control-section" aria-label="Security">
+            <div className="control-head">
+              <span className="control-index" aria-hidden="true">
+                03
+              </span>
               <div>
                 <div className="panel-kicker">
-                  <KeyIcon /> 03 · Security
+                  <KeyIcon /> Security
                 </div>
-                <h2 className="panel-title">Change password</h2>
+                <h2 className="control-title">Change password</h2>
               </div>
             </div>
-            <div className="panel-body">
+            <div className="control-body">
               {passwordNotice ? (
                 <Alert tone={passwordNotice.tone} onDismiss={() => setPasswordNotice(null)}>
                   {passwordNotice.text}
@@ -310,41 +320,38 @@ export function SettingsPage() {
           </section>
         </div>
 
-        <aside className="card panel settings-aside">
-          <div className="panel-head">
-            <div>
-              <div className="panel-kicker">Identity</div>
-              <h2 className="panel-title">Session</h2>
+        <aside className="control-aside">
+          <section className="signature session-plate" aria-label="Session identity">
+            <div className="signature-head">
+              <span className="signal-line">
+                <span className="signal-dot live" aria-hidden="true" />
+                <span className="signal-title">Session</span>
+              </span>
+              <span className="signature-code">ADMIN</span>
             </div>
-          </div>
-          <div className="panel-body account-card">
-            <span className="account-monogram" aria-hidden="true">
+            <span className="session-monogram" aria-hidden="true">
               {monogram}
             </span>
-            <div className="account-name">{user?.name ?? 'Administrator'}</div>
-            <div className="account-email mono">{user?.email ?? '—'}</div>
-            <span className="badge badge-indexed">{user?.role === 'admin' ? 'Administrator' : 'Member'}</span>
-            <dl className="fact-list fact-list-tight account-facts">
-              <div className="fact">
+            <div className="session-name">{user?.name ?? 'Administrator'}</div>
+            <div className="session-email mono">{user?.email ?? '—'}</div>
+            <span className="badge badge-indexed session-role">
+              {user?.role === 'admin' ? 'Administrator' : 'Member'}
+            </span>
+            <dl className="signature-facts">
+              <div>
                 <dt>Member since</dt>
-                <dd className="mono">
-                  {user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}
-                </dd>
+                <dd>{user?.createdAt ? formatDate(user.createdAt) : '—'}</dd>
               </div>
-              <div className="fact">
+              <div>
                 <dt>Session</dt>
-                <dd>
-                  <span className="badge badge-ready">
-                    <span className="badge-dot" aria-hidden="true" /> Active
-                  </span>
-                </dd>
+                <dd>Active</dd>
               </div>
             </dl>
-            <div className="account-note">
+            <p className="session-note">
               <LockIcon />
               <span>Admin access is server-enforced. There is no public registration.</span>
-            </div>
-          </div>
+            </p>
+          </section>
         </aside>
       </div>
     </div>
