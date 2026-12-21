@@ -3,6 +3,8 @@ import { api, ApiError } from '../api/client';
 import type { QueryRecord } from '../api/types';
 import { Alert } from '../components/Alert';
 import { ConfirmDialog } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { InboxIcon, QuoteIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAsync } from '../hooks';
 
@@ -147,16 +149,13 @@ export function QueriesPage() {
   }
 
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1>Queries</h1>
-          <p className="subtitle">
-            Chat questions the assistant could not answer from the indexed documents. Mark them as
-            indexed once handled, or discard them.
-          </p>
-        </div>
-      </div>
+    <div className="page">
+      <PageHeader
+        index="03"
+        kicker="Inquiries · Review desk"
+        title="Queries"
+        subtitle="Chat questions the assistant could not answer from the indexed documents. Mark them as indexed once handled, or discard them."
+      />
 
       {notice ? (
         <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
@@ -174,101 +173,141 @@ export function QueriesPage() {
         </Alert>
       ) : (
         <>
+          <div className="stat-grid query-ledger mb">
+            <div className="card stat-card">
+              <div className="stat-top">
+                <span className="stat-label">Pending review</span>
+                <span className="stat-code">Q·01</span>
+              </div>
+              <span className="stat-value">{counts?.pending ?? pending.length}</span>
+              <span className="stat-hint">Unanswered questions</span>
+            </div>
+            <div className="card stat-card">
+              <div className="stat-top">
+                <span className="stat-label">Indexed</span>
+                <span className="stat-code">Q·02</span>
+              </div>
+              <span className="stat-value">{counts?.indexed ?? indexed.length}</span>
+              <span className="stat-hint">Handled records</span>
+            </div>
+            <div className="card stat-card">
+              <div className="stat-top">
+                <span className="stat-label">Total</span>
+                <span className="stat-code">Q·03</span>
+              </div>
+              <span className="stat-value">{counts?.total ?? list.length}</span>
+              <span className="stat-hint">Collected inquiries</span>
+            </div>
+          </div>
+
           {list.length > 0 ? (
-            <div className="row wrap mb" style={{ justifyContent: 'space-between' }}>
-              <div className="row wrap">
-                <label className="row" style={{ gap: '0.45rem', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    ref={(el) => {
-                      // Indeterminate while only part of the queries are selected.
-                      if (el) el.indeterminate = selectedCount > 0 && selectedCount < list.length;
-                    }}
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                    aria-label="Select all queries"
-                    data-testid="query-select-all"
-                  />
-                  Select all
-                </label>
-                {selectedCount > 0 ? <span className="small faint">{selectedCount} selected</span> : null}
-              </div>
-              <div className="row">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  disabled={selectedCount === 0}
-                  onClick={() => setBulkDelete({ mode: 'selected' })}
-                  data-testid="query-delete-selected"
-                >
-                  Delete selected
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() => setBulkDelete({ mode: 'all' })}
-                  data-testid="query-delete-all"
-                >
-                  Delete all
-                </button>
-              </div>
+            <div className="selection-bar selection-bar-standalone">
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  className="row-check"
+                  ref={(el) => {
+                    // Indeterminate while only part of the queries are selected.
+                    if (el) el.indeterminate = selectedCount > 0 && selectedCount < list.length;
+                  }}
+                  checked={allSelected}
+                  onChange={toggleSelectAll}
+                  aria-label="Select all queries"
+                  data-testid="query-select-all"
+                />
+                Select all
+              </label>
+              {selectedCount > 0 ? <span className="selection-count">{selectedCount} selected</span> : null}
+              <span className="spacer" />
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                disabled={selectedCount === 0}
+                onClick={() => setBulkDelete({ mode: 'selected' })}
+                data-testid="query-delete-selected"
+              >
+                Delete selected
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => setBulkDelete({ mode: 'all' })}
+                data-testid="query-delete-all"
+              >
+                Delete all
+              </button>
             </div>
           ) : null}
 
-          <div className="card mb">
-            <div className="section-head">
-              <h2>Pending</h2>
+          <section className="card panel mb">
+            <div className="panel-head">
+              <div>
+                <div className="panel-kicker">Awaiting review</div>
+                <h2 className="panel-title">Pending</h2>
+              </div>
               <span className="badge badge-pending" data-testid="pending-count">
                 {counts?.pending ?? pending.length}
               </span>
             </div>
-            {pending.length === 0 ? (
-              <div className="center-state">
-                <p>No pending queries. Answerable questions never appear here.</p>
-              </div>
-            ) : (
-              <div className="doc-list" data-testid="query-list">
-                {pending.map((query) => (
-                  <QueryRow
-                    key={query.id}
-                    query={query}
-                    busy={indexingId === query.id}
-                    selected={selected.has(query.id)}
-                    onToggle={toggleSelect}
-                    onIndexed={markIndexed}
-                    onDelete={setPendingDelete}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+            <div className="panel-body panel-body-flush">
+              {pending.length === 0 ? (
+                <div className="empty-state empty-state-compact">
+                  <div className="empty-ico" aria-hidden="true">
+                    <InboxIcon />
+                  </div>
+                  <p className="empty-title">Nothing pending</p>
+                  <p className="empty-hint">Answerable questions never appear here.</p>
+                </div>
+              ) : (
+                <div className="doc-list" data-testid="query-list">
+                  {pending.map((query) => (
+                    <QueryRow
+                      key={query.id}
+                      query={query}
+                      busy={indexingId === query.id}
+                      selected={selected.has(query.id)}
+                      onToggle={toggleSelect}
+                      onIndexed={markIndexed}
+                      onDelete={setPendingDelete}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
 
-          <div className="card">
-            <div className="section-head">
-              <h2>Indexed</h2>
+          <section className="card panel">
+            <div className="panel-head">
+              <div>
+                <div className="panel-kicker">Handled</div>
+                <h2 className="panel-title">Indexed</h2>
+              </div>
               <span className="badge badge-indexed" data-testid="indexed-count">
                 {counts?.indexed ?? indexed.length}
               </span>
             </div>
-            {indexed.length === 0 ? (
-              <div className="center-state">
-                <p>No indexed queries yet.</p>
-              </div>
-            ) : (
-              <div className="doc-list" data-testid="query-list">
-                {indexed.map((query) => (
-                  <QueryRow
-                    key={query.id}
-                    query={query}
-                    busy={false}
-                    selected={selected.has(query.id)}
-                    onToggle={toggleSelect}
-                    onDelete={setPendingDelete}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+            <div className="panel-body panel-body-flush">
+              {indexed.length === 0 ? (
+                <div className="empty-state empty-state-compact">
+                  <p className="empty-title">No indexed queries yet</p>
+                  <p className="empty-hint">Marked queries are kept here as a record.</p>
+                </div>
+              ) : (
+                <div className="doc-list" data-testid="query-list">
+                  {indexed.map((query) => (
+                    <QueryRow
+                      key={query.id}
+                      query={query}
+                      busy={false}
+                      selected={selected.has(query.id)}
+                      onToggle={toggleSelect}
+                      onDelete={setPendingDelete}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
         </>
       )}
 
@@ -315,20 +354,20 @@ function QueryRow({
   onDelete: (query: QueryRecord) => void;
 }) {
   return (
-    <div className="doc-row" data-testid="query-row">
+    <div className="doc-row query-row" data-testid="query-row">
       <input
         type="checkbox"
-        style={{ accentColor: 'var(--brand)', flexShrink: 0, margin: 0, cursor: 'pointer' }}
+        className="row-check"
         checked={selected}
         onChange={() => onToggle(query.id)}
         aria-label={`Select ${query.question}`}
         data-testid="query-select"
       />
-      <span className="doc-icon" aria-hidden="true">
-        Q
+      <span className="query-mark" aria-hidden="true">
+        <QuoteIcon />
       </span>
       <span className="doc-info">
-        <span className="doc-title" style={{ whiteSpace: 'normal' }} title={query.question}>
+        <span className="query-question" title={query.question}>
           {query.question}
         </span>
         <span className="doc-meta">

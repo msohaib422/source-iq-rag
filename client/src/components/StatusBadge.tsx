@@ -10,7 +10,11 @@ const LABELS: Record<DocumentStatus, string> = {
 export function StatusBadge({ status }: { status: DocumentStatus }) {
   return (
     <span className={`badge badge-${status}`}>
-      {status === 'processing' ? <span className="spinner" style={{ width: 9, height: 9 }} /> : null}
+      {status === 'processing' ? (
+        <span className="spinner badge-spinner" aria-hidden="true" />
+      ) : (
+        <span className="badge-dot" aria-hidden="true" />
+      )}
       {LABELS[status]}
     </span>
   );

@@ -5,6 +5,7 @@ import { api, ApiError, streamChat } from '../api/client';
 import type { ChatMessage } from '../api/types';
 import { Alert } from '../components/Alert';
 import { MessageAvatar } from '../components/MessageAvatar';
+import { SourceGlyph } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks';
@@ -119,7 +120,6 @@ export function ChatPage() {
       setStreaming(true);
       setStreamingAnswer('');
 
-
       const localUserMessage: ChatMessage = {
         id: `local-${Date.now()}`,
         role: 'user',
@@ -195,13 +195,13 @@ export function ChatPage() {
 
   const readyDocs = documents.data?.documents ?? [];
   return (
-    <div className={`chat-layout${isAdmin ? '' : ' chat-layout-full'}`}>
+    <div className={`page chat-page chat-layout${isAdmin ? '' : ' chat-layout-full'}`}>
       {isAdmin ? (
         <aside className="chat-sidebar">
           <div className="card chat-side-card">
             <div className="chat-side-head">
               <span className="chat-side-mark" aria-hidden="true">
-                S
+                <SourceGlyph />
               </span>
               <div>
                 <div className="chat-side-name">SourceIQ</div>
@@ -227,11 +227,16 @@ export function ChatPage() {
                     </span>
                   </label>
                 ))}
-                {selectedDocumentIds.length > 0 ? (
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedDocumentIds([])}>
-                    Clear selection
-                  </button>
-                ) : null}
+                <div className="scope-foot">
+                  <span className="scope-count">
+                    {selectedDocumentIds.length} / {readyDocs.length} in scope
+                  </span>
+                  {selectedDocumentIds.length > 0 ? (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedDocumentIds([])}>
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
               </div>
             )}
           </div>
@@ -250,16 +255,17 @@ export function ChatPage() {
         <div className="chat-messages" data-testid="chat-messages">
           {messages.length === 0 && !sending ? (
             // Deliberate minimal empty state: the conversation area keeps its
-            // height and the composer stays anchored at the bottom. Only the
-            // old heading, explanatory paragraph and example-question list were
-            // removed — the container itself remains.
+            // height and the composer stays anchored at the bottom.
             <div className="chat-empty">
-              <div>
+              <div className="chat-empty-inner">
                 <div className="chat-empty-mark" aria-hidden="true">
-                  S
+                  <span className="chat-empty-ring" />
+                  <SourceGlyph />
                 </div>
+                <h2 className="chat-empty-title">Ask the source.</h2>
                 <p className="chat-empty-hint">
-                  No messages yet — your conversation with SourceIQ will appear here.
+                  No messages yet — answers are drawn from your indexed documents and will appear here with
+                  their sources.
                 </p>
               </div>
             </div>
@@ -278,9 +284,7 @@ export function ChatPage() {
                   {message.role === 'user' ? (
                     <div className="msg-content">{message.content}</div>
                   ) : (
-                    <>
-                      <AnswerBody content={message.content} />
-                    </>
+                    <AnswerBody content={message.content} />
                   )}
                 </div>
               </div>
@@ -292,17 +296,12 @@ export function ChatPage() {
                 <div className="msg-body">
                   <div className="msg-role">SourceIQ</div>
                   {streamingAnswer ? (
-                    <>
-                      {/* Streamed text is rendered by the same component as the
-                          finished answer. A plain-text preview here was discarded
-                          and re-rendered as markdown when the stream completed,
-                          which changed the answer's layout (paragraph margins,
-                          citation chips) after it had appeared, while the
-                          auto-scroll animation was still chasing the old height. */}
-                      <AnswerBody content={streamingAnswer} />
-                    </>
+                    // Streamed text is rendered by the same component as the
+                    // finished answer, so the layout never shifts when the
+                    // stream completes.
+                    <AnswerBody content={streamingAnswer} />
                   ) : (
-                    <div className="row">
+                    <div className="row msg-pending">
                       <Spinner label="Searching your documents and drafting an answer…" />
                     </div>
                   )}
@@ -316,8 +315,11 @@ export function ChatPage() {
 
         <form className="chat-composer" onSubmit={onSubmit}>
           <div className="composer-row">
+            <span className="composer-prompt" aria-hidden="true">
+              ›
+            </span>
             <textarea
-              className="textarea"
+              className="textarea composer-input"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
@@ -333,14 +335,22 @@ export function ChatPage() {
               disabled={sending}
             />
             {sending ? (
-              <button type="button" className="btn btn-danger" onClick={() => abortRef.current?.abort()}>
+              <button type="button" className="btn btn-danger composer-btn" onClick={() => abortRef.current?.abort()}>
                 Stop
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary" disabled={question.trim().length === 0}>
+              <button type="submit" className="btn btn-primary composer-btn" disabled={question.trim().length === 0}>
                 Send
               </button>
             )}
+          </div>
+          <div className="composer-meta" aria-hidden="true">
+            <span>
+              <kbd>Enter</kbd> to send
+            </span>
+            <span>
+              <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
+            </span>
           </div>
         </form>
       </section>

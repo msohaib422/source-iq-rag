@@ -68,7 +68,7 @@ export function ChunkEditor({
   return (
     <div className="chunk" data-testid="chunk" data-chunk-id={chunk.id}>
       <div className="chunk-head">
-        <span className="chunk-num">#{chunk.ordinal + 1}</span>
+        <span className="chunk-num">#{String(chunk.ordinal + 1).padStart(3, '0')}</span>
         {chunk.page ? <span className="badge">page {chunk.page}</span> : null}
         {chunk.pageUrl ? (
           <a
@@ -88,16 +88,18 @@ export function ChunkEditor({
           </span>
         ) : null}
         <span className="spacer" />
-        <span className="faint small nowrap">
+        <span className="faint small nowrap chunk-size">
           {chunk.text.length} chars
           {chunk.charStart !== null ? ` · [${chunk.charStart}–${chunk.charEnd ?? ''}]` : ''}
         </span>
       </div>
 
       {error ? (
-        <div style={{ padding: '0.6rem 0.8rem 0' }}>
+        <div className="chunk-error">
           <div className="alert alert-error" role="alert">
-            <span aria-hidden="true">⚠</span>
+            <span className="alert-marker" aria-hidden="true">
+              !
+            </span>
             <div className="alert-body">{error}</div>
           </div>
         </div>
@@ -105,7 +107,7 @@ export function ChunkEditor({
 
       {editing ? (
         <>
-          <div className="chunk-body editing" style={{ paddingBottom: 0.4 }}>
+          <div className="chunk-body editing">
             <textarea
               className="textarea"
               value={draft}

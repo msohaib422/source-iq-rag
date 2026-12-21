@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { Alert } from './Alert';
-import { DocumentIcon } from './icons';
+import { UploadIcon } from './icons';
 import { Spinner } from './Spinner';
 
 export interface UploadResult {
@@ -90,7 +90,7 @@ export function UploadZone({ onUploaded }: { onUploaded: (result: UploadResult) 
       ) : null}
 
       <div
-        className={`dropzone${dragging ? ' dragging' : ''}`}
+        className={`dropzone${dragging ? ' dragging' : ''}${busy ? ' busy' : ''}`}
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
@@ -114,7 +114,7 @@ export function UploadZone({ onUploaded }: { onUploaded: (result: UploadResult) 
         data-testid="upload-zone"
       >
         <div className="dz-icon" aria-hidden="true">
-          {busy ? <Spinner size="lg" /> : <DocumentIcon />}
+          {busy ? <Spinner size="lg" /> : <UploadIcon />}
         </div>
         <div className="dz-title">
           {busy ? (phase === 'uploading' ? 'Uploading…' : 'Extracting, chunking & embedding…') : 'Drop a PDF here'}
@@ -126,7 +126,7 @@ export function UploadZone({ onUploaded }: { onUploaded: (result: UploadResult) 
             ) : null
           ) : (
             <>
-              or <span style={{ textDecoration: 'underline' }}>browse files</span> · PDF only · max 25 MB
+              or <span className="dz-browse">browse files</span> · PDF only · max 25 MB
             </>
           )}
         </div>

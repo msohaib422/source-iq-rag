@@ -4,13 +4,15 @@ import { api, ApiError } from '../api/client';
 import type { DocumentStatus } from '../api/types';
 import { Alert } from '../components/Alert';
 import { ConfirmDialog } from '../components/Modal';
-import { DocumentIcon } from '../components/icons';
+import { PageHeader } from '../components/PageHeader';
+import { DocumentIcon, GlobeIcon, SearchIcon, UploadIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { UploadZone } from '../components/UploadZone';
 import { WebsiteIngest } from '../components/WebsiteIngest';
 import { useAuth } from '../context/AuthContext';
 import { useAsync, useDebounced } from '../hooks';
+import { plural } from '../lib/format';
 
 const FILTERS: Array<{ label: string; value: DocumentStatus | 'all' }> = [
   { label: 'All', value: 'all' },
@@ -173,17 +175,17 @@ export function DocumentsPage() {
   const allSelected = list.length > 0 && list.every((d) => selected.has(d.id));
 
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1>Documents</h1>
-          <p className="subtitle">
-            {documents.loading
-              ? 'Loading your library…'
-              : `${list.length} document${list.length === 1 ? '' : 's'} · ${totalChunks} indexed chunks`}
-          </p>
-        </div>
-      </div>
+    <div className="page">
+      <PageHeader
+        index="02"
+        kicker="Library · Source material"
+        title="Documents"
+        subtitle={
+          documents.loading
+            ? 'Loading your library…'
+            : `${plural(list.length, 'document')} · ${plural(totalChunks, 'indexed chunk')}`
+        }
+      />
 
       {notice ? (
         <Alert tone={notice.tone} onDismiss={() => setNotice(null)}>
@@ -192,171 +194,214 @@ export function DocumentsPage() {
       ) : null}
 
       {isAdmin ? (
-        <>
-          <div className="card mb">
-            <UploadZone onUploaded={onUploaded} />
-          </div>
-          <div className="card mb">
-            <div className="section-head">
-              <h2>Crawl a website</h2>
+        <div className="intake-grid">
+          <section className="card panel intake-panel">
+            <div className="panel-head">
+              <div>
+                <div className="panel-kicker">
+                  <UploadIcon /> Intake · PDF
+                </div>
+                <h2 className="panel-title">Add a document</h2>
+              </div>
+              <span className="panel-stamp">PDF · 25 MB max</span>
             </div>
-            <WebsiteIngest
-              onSettled={onCrawlSettled}
-              onStarted={() => void documents.refetch(true)}
-              resumeFrom={list.find(
-                (d) => d.sourceType === 'website' && (d.status === 'processing' || d.status === 'pending'),
-              )}
-            />
-          </div>
-        </>
+            <div className="panel-body">
+              <UploadZone onUploaded={onUploaded} />
+            </div>
+          </section>
+
+          <section className="card panel intake-panel">
+            <div className="panel-head">
+              <div>
+                <div className="panel-kicker">
+                  <GlobeIcon /> Intake · Web
+                </div>
+                <h2 className="panel-title">Crawl a website</h2>
+              </div>
+              <span className="panel-stamp">Firecrawl</span>
+            </div>
+            <div className="panel-body">
+              <WebsiteIngest
+                onSettled={onCrawlSettled}
+                onStarted={() => void documents.refetch(true)}
+                resumeFrom={list.find(
+                  (d) => d.sourceType === 'website' && (d.status === 'processing' || d.status === 'pending'),
+                )}
+              />
+            </div>
+          </section>
+        </div>
       ) : null}
 
-      <div className="card">
-        <div className="row wrap mb" style={{ justifyContent: 'space-between' }}>
-          <div className="row wrap">
-            {FILTERS.map((filter) => (
-              <button
-                key={filter.value}
-                type="button"
-                className={`btn btn-sm${status === filter.value ? ' btn-primary' : ''}`}
-                onClick={() => setStatus(filter.value)}
-              >
-                {filter.label}
-              </button>
-            ))}
+      <section className="card panel registry">
+        <div className="panel-head registry-head">
+          <div>
+            <div className="panel-kicker">Library index</div>
+            <h2 className="panel-title">All sources</h2>
           </div>
-          <input
-            className="input"
-            style={{ maxWidth: 260 }}
-            type="search"
-            placeholder="Search titles…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search documents"
-          />
+          <div className="registry-tools">
+            <div className="segmented" role="group" aria-label="Filter documents by status">
+              {FILTERS.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  className={`seg-btn${status === filter.value ? ' active' : ''}`}
+                  aria-pressed={status === filter.value}
+                  onClick={() => setStatus(filter.value)}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+            <div className="search-field">
+              <SearchIcon />
+              <input
+                className="input"
+                type="search"
+                placeholder="Search titles…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Search documents"
+              />
+            </div>
+          </div>
         </div>
 
         {isAdmin && list.length > 0 ? (
-          <div className="row wrap mb" style={{ justifyContent: 'space-between' }}>
-            <div className="row wrap">
-              <label className="row" style={{ gap: '0.45rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  ref={(el) => {
-                    // Indeterminate while only part of the list is selected.
-                    if (el) el.indeterminate = selectedCount > 0 && selectedCount < list.length;
-                  }}
-                  checked={allSelected}
-                  onChange={toggleSelectAll}
-                  aria-label="Select all documents"
-                  data-testid="document-select-all"
-                />
-                Select all
-              </label>
-              {selectedCount > 0 ? <span className="small faint">{selectedCount} selected</span> : null}
-            </div>
-            <div className="row">
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                disabled={selectedCount === 0}
-                onClick={() => setBulkDelete({ mode: 'selected' })}
-                data-testid="document-delete-selected"
-              >
-                Delete selected
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={() => setBulkDelete({ mode: 'all' })}
-                data-testid="document-delete-all"
-              >
-                Delete all
-              </button>
-            </div>
+          <div className="selection-bar">
+            <label className="check-label">
+              <input
+                type="checkbox"
+                className="row-check"
+                ref={(el) => {
+                  // Indeterminate while only part of the list is selected.
+                  if (el) el.indeterminate = selectedCount > 0 && selectedCount < list.length;
+                }}
+                checked={allSelected}
+                onChange={toggleSelectAll}
+                aria-label="Select all documents"
+                data-testid="document-select-all"
+              />
+              Select all
+            </label>
+            {selectedCount > 0 ? <span className="selection-count">{selectedCount} selected</span> : null}
+            <span className="spacer" />
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={selectedCount === 0}
+              onClick={() => setBulkDelete({ mode: 'selected' })}
+              data-testid="document-delete-selected"
+            >
+              Delete selected
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={() => setBulkDelete({ mode: 'all' })}
+              data-testid="document-delete-all"
+            >
+              Delete all
+            </button>
           </div>
         ) : null}
 
-        {documents.loading ? (
-          <div className="center-state">
-            <Spinner size="lg" />
-          </div>
-        ) : documents.error ? (
-          <Alert tone="error" title="Could not load documents">
-            {documents.error}
-          </Alert>
-        ) : list.length === 0 ? (
-          <div className="center-state">
-            <div className="empty-ico" aria-hidden="true">
-              <DocumentIcon />
+        <div className="panel-body panel-body-flush">
+          {documents.loading ? (
+            <div className="center-state">
+              <Spinner size="lg" />
             </div>
-            <p>
-              {search || status !== 'all'
-                ? 'No documents match this filter.'
-                : isAdmin
-                  ? 'Upload a PDF to get started.'
-                  : 'The knowledge base is empty. Sign in as the admin to add documents.'}
-            </p>
-          </div>
-        ) : (
-          <div className="doc-list" data-testid="document-list">
-            {list.map((doc) => (
-              <div className="doc-row" key={doc.id} data-testid="document-row">
-                {isAdmin ? (
-                  <input
-                    type="checkbox"
-                    style={{ accentColor: 'var(--brand)', flexShrink: 0, margin: 0, cursor: 'pointer' }}
-                    checked={selected.has(doc.id)}
-                    onChange={() => toggleSelect(doc.id)}
-                    aria-label={`Select ${doc.title}`}
-                    data-testid="document-select"
-                  />
-                ) : null}
-                <span className="doc-icon">{doc.sourceType === 'website' ? 'WEB' : 'PDF'}</span>
-                <span className="doc-info">
-                  <Link to={`/admin/documents/${doc.id}`} className="doc-title">
-                    {doc.title}
-                  </Link>
-                  <span className="doc-meta">
-                    <span title={new Date(doc.createdAt).toLocaleString()}>
-                      {new Date(doc.createdAt).toLocaleDateString()}
-                    </span>
-                    <span>{doc.pageCount} pages</span>
-                    <span>{doc.chunkCount} chunks</span>
-                    <span>{(doc.sizeBytes / 1024).toFixed(0)} KB</span>
-                  </span>
-                  {doc.status === 'failed' && doc.error ? (
-                    <span className="small" style={{ color: 'var(--danger)', display: 'block', marginTop: '0.2rem' }}>
-                      {doc.error}
-                    </span>
-                  ) : null}
-                </span>
-                <StatusBadge status={doc.status} />
-                <span className="doc-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => navigate(`/admin/documents/${doc.id}`)}
-                  >
-                    Open
-                  </button>
-                  {isAdmin ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-danger"
-                      onClick={() => setPendingDelete(doc.id)}
-                      aria-label={`Delete ${doc.title}`}
-                      data-testid="document-delete"
-                    >
-                      Delete
-                    </button>
-                  ) : null}
-                </span>
+          ) : documents.error ? (
+            <div className="panel-pad">
+              <Alert tone="error" title="Could not load documents">
+                {documents.error}
+              </Alert>
+            </div>
+          ) : list.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-ico" aria-hidden="true">
+                <DocumentIcon />
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+              <p className="empty-title">
+                {search || status !== 'all' ? 'Nothing matches this filter' : 'The library is empty'}
+              </p>
+              <p className="empty-hint">
+                {search || status !== 'all'
+                  ? 'No documents match this filter. Try a broader term or clear the status.'
+                  : isAdmin
+                    ? 'Upload a PDF or crawl a site to get started.'
+                    : 'Sign in as the admin to add documents.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {isAdmin ? (
+                <div className="register-head" aria-hidden="true">
+                  <span />
+                  <span>Type</span>
+                  <span>Document</span>
+                  <span>State</span>
+                  <span>Actions</span>
+                </div>
+              ) : null}
+              <div className="doc-list" data-testid="document-list">
+                {list.map((doc) => (
+                  <div className={`doc-row${isAdmin ? ' register-row' : ''}`} key={doc.id} data-testid="document-row">
+                    {isAdmin ? (
+                      <input
+                        type="checkbox"
+                        className="row-check"
+                        checked={selected.has(doc.id)}
+                        onChange={() => toggleSelect(doc.id)}
+                        aria-label={`Select ${doc.title}`}
+                        data-testid="document-select"
+                      />
+                    ) : null}
+                    <span className="doc-icon">{doc.sourceType === 'website' ? 'WEB' : 'PDF'}</span>
+                    <span className="doc-info">
+                      <Link to={`/admin/documents/${doc.id}`} className="doc-title">
+                        {doc.title}
+                      </Link>
+                      <span className="doc-meta">
+                        <span title={new Date(doc.createdAt).toLocaleString()}>
+                          {new Date(doc.createdAt).toLocaleDateString()}
+                        </span>
+                        <span>{plural(doc.pageCount, 'page')}</span>
+                        <span>{plural(doc.chunkCount, 'chunk')}</span>
+                        <span>{(doc.sizeBytes / 1024).toFixed(0)} KB</span>
+                      </span>
+                      {doc.status === 'failed' && doc.error ? (
+                        <span className="doc-error">{doc.error}</span>
+                      ) : null}
+                    </span>
+                    <StatusBadge status={doc.status} />
+                    <span className="doc-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => navigate(`/admin/documents/${doc.id}`)}
+                      >
+                        Open
+                      </button>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => setPendingDelete(doc.id)}
+                          aria-label={`Delete ${doc.title}`}
+                          data-testid="document-delete"
+                        >
+                          Delete
+                        </button>
+                      ) : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
 
       <ConfirmDialog
         open={pendingDelete !== null}

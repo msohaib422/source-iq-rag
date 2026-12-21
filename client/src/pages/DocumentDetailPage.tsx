@@ -4,10 +4,13 @@ import { api, ApiError } from '../api/client';
 import type { Chunk } from '../api/types';
 import { Alert } from '../components/Alert';
 import { ChunkEditor } from '../components/ChunkEditor';
+import { PageHeader } from '../components/PageHeader';
+import { ArrowLeftIcon, ArrowRightIcon, ExternalLinkIcon } from '../components/icons';
 import { Spinner } from '../components/Spinner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks';
+import { plural } from '../lib/format';
 
 const PAGE_SIZE = 25;
 
@@ -53,12 +56,12 @@ export function DocumentDetailPage() {
 
   if (doc.error || !doc.data) {
     return (
-      <div>
+      <div className="page">
         <Alert tone="error" title="Could not open document">
           {doc.error ?? 'Document not found.'}
         </Alert>
         <Link to="/admin/documents" className="btn">
-          ← Back to documents
+          <ArrowLeftIcon /> Back to documents
         </Link>
       </div>
     );
@@ -111,21 +114,25 @@ export function DocumentDetailPage() {
   }
 
   return (
-    <div>
-      <div className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <Link to="/admin/documents" className="small faint">
-            ← Documents
+    <div className="page">
+      <PageHeader
+        index="02"
+        kicker="Library · Document dossier"
+        back={
+          <Link to="/admin/documents" className="back-link">
+            <ArrowLeftIcon /> Documents
           </Link>
-          {renaming ? (
-            <div className="row" style={{ marginTop: '0.35rem' }}>
+        }
+        title={<span data-testid="document-title">{document_.title}</span>}
+        afterTitle={
+          renaming ? (
+            <div className="rename-row">
               <input
                 className="input"
                 value={title}
                 autoFocus
                 onChange={(e) => setTitle(e.target.value)}
                 aria-label="Document title"
-                style={{ maxWidth: 380 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void saveTitle();
                   if (e.key === 'Escape') setRenaming(false);
@@ -138,46 +145,47 @@ export function DocumentDetailPage() {
                 Cancel
               </button>
             </div>
-          ) : (
-            <h1 style={{ marginTop: '0.25rem' }} data-testid="document-title">
-              {document_.title}
-            </h1>
-          )}
-          <p className="subtitle">
+          ) : null
+        }
+        subtitle={
+          <>
             {document_.websiteUrl ? (
-              <a href={document_.websiteUrl} target="_blank" rel="noopener noreferrer" className="mono">
-                {document_.websiteUrl}
+              <a href={document_.websiteUrl} target="_blank" rel="noopener noreferrer" className="mono inline-link">
+                {document_.websiteUrl} <ExternalLinkIcon />
               </a>
             ) : (
               document_.originalName
             )}{' '}
-            · {document_.pageCount} pages · {total} chunks · {(document_.sizeBytes / 1024).toFixed(0)} KB
-          </p>
-        </div>
-        <div className="row wrap">
-          <StatusBadge status={document_.status} />
-          {isAdmin ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setTitle(document_.title);
-                  setRenaming(true);
-                }}
-              >
-                Rename
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => void reindex()} disabled={reindexing}>
-                {reindexing ? <Spinner /> : null} Re-embed all
-              </button>
-            </>
-          ) : null}
-          <Link to={`/chat?documents=${document_.id}`} className="btn btn-primary btn-sm">
-            Ask about this
-          </Link>
-        </div>
-      </div>
+            · {plural(document_.pageCount, 'page')} · {plural(total, 'chunk')} ·{' '}
+            {(document_.sizeBytes / 1024).toFixed(0)} KB
+          </>
+        }
+        actions={
+          <>
+            <StatusBadge status={document_.status} />
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setTitle(document_.title);
+                    setRenaming(true);
+                  }}
+                >
+                  Rename
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => void reindex()} disabled={reindexing}>
+                  {reindexing ? <Spinner /> : null} Re-embed all
+                </button>
+              </>
+            ) : null}
+            <Link to={`/chat?documents=${document_.id}`} className="btn btn-primary btn-sm">
+              Ask about this
+            </Link>
+          </>
+        }
+      />
 
       {highlightChunkId ? (
         <Alert tone="info" title="Cited passage">
@@ -220,64 +228,120 @@ export function DocumentDetailPage() {
         </Alert>
       ) : null}
 
-      <div className="card">
-        <div className="section-head">
-          <h2>Chunks</h2>
-          {totalPages > 1 ? (
-            <div className="row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-                disabled={page === 0}
-              >
-                ← Prev
-              </button>
-              <span className="small faint nowrap">
-                {page + 1} / {totalPages}
-              </span>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                disabled={page >= totalPages - 1}
-              >
-                Next →
-              </button>
+      <div className="dossier-grid">
+        <section className="card panel">
+          <div className="panel-head">
+            <div>
+              <div className="panel-kicker">Vector register</div>
+              <h2 className="panel-title">Chunks</h2>
             </div>
-          ) : null}
-        </div>
-
-        <p className="small faint mb">
-          Each chunk is embedded independently into a 384-dimensional vector by{' '}
-          <code>BAAI/bge-small-en-v1.5</code> using CLS pooling and L2 normalisation. Editing a chunk re-embeds it
-          immediately.
-        </p>
-
-        {paged.loading ? (
-          <div className="center-state">
-            <Spinner />
-          </div>
-        ) : chunks.length === 0 ? (
-          <div className="center-state">
-            <p>No chunks.</p>
-          </div>
-        ) : (
-          <div className="chunk-list">
-            {chunks.map((chunk) => (
-              <div
-                key={chunk.id}
-                style={
-                  highlightChunkId === chunk.id
-                    ? { outline: '2px solid var(--accent)', borderRadius: 'var(--radius)' }
-                    : undefined
-                }
-              >
-                <ChunkEditor chunk={chunk} onChanged={applyChunk} onDeleted={removeChunk} readOnly={!isAdmin} />
+            {totalPages > 1 ? (
+              <div className="pager">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  disabled={page === 0}
+                  aria-label="Previous chunk page"
+                >
+                  <ArrowLeftIcon />
+                </button>
+                <span className="pager-label">
+                  {String(page + 1).padStart(2, '0')} / {String(totalPages).padStart(2, '0')}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                  disabled={page >= totalPages - 1}
+                  aria-label="Next chunk page"
+                >
+                  <ArrowRightIcon />
+                </button>
               </div>
-            ))}
+            ) : null}
           </div>
-        )}
+
+          <div className="panel-body">
+            <p className="note-line">
+              Each chunk is embedded independently into a 384-dimensional vector by{' '}
+              <code>BAAI/bge-small-en-v1.5</code> using CLS pooling and L2 normalisation. Editing a chunk re-embeds
+              it immediately.
+            </p>
+
+            {paged.loading ? (
+              <div className="center-state">
+                <Spinner />
+              </div>
+            ) : chunks.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-title">No chunks</p>
+                <p className="empty-hint">This document has no indexed passages yet.</p>
+              </div>
+            ) : (
+              <div className="chunk-list">
+                {chunks.map((chunk) => (
+                  <div key={chunk.id} className={highlightChunkId === chunk.id ? 'chunk-highlight' : undefined}>
+                    <ChunkEditor chunk={chunk} onChanged={applyChunk} onDeleted={removeChunk} readOnly={!isAdmin} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <aside className="card panel dossier-facts">
+          <div className="panel-head">
+            <div>
+              <div className="panel-kicker">Document record</div>
+              <h2 className="panel-title">Facts</h2>
+            </div>
+          </div>
+          <div className="panel-body">
+            <dl className="fact-list">
+              <div className="fact">
+                <dt>State</dt>
+                <dd>
+                  <StatusBadge status={document_.status} />
+                </dd>
+              </div>
+              <div className="fact">
+                <dt>Source</dt>
+                <dd>{document_.sourceType === 'website' ? 'Website crawl' : 'PDF upload'}</dd>
+              </div>
+              <div className="fact">
+                <dt>Pages</dt>
+                <dd className="mono">{document_.pageCount}</dd>
+              </div>
+              <div className="fact">
+                <dt>Chunks</dt>
+                <dd className="mono">{total}</dd>
+              </div>
+              <div className="fact">
+                <dt>Size</dt>
+                <dd className="mono">{(document_.sizeBytes / 1024).toFixed(0)} KB</dd>
+              </div>
+              <div className="fact">
+                <dt>Characters</dt>
+                <dd className="mono">
+                  {typeof document_.charCount === 'number' ? document_.charCount.toLocaleString() : '—'}
+                </dd>
+              </div>
+              <div className="fact">
+                <dt>Added</dt>
+                <dd className="mono">{new Date(document_.createdAt).toLocaleDateString()}</dd>
+              </div>
+              <div className="fact">
+                <dt>Updated</dt>
+                <dd className="mono">{new Date(document_.updatedAt).toLocaleDateString()}</dd>
+              </div>
+            </dl>
+            <div className="fact-note">
+              <span className="status-dot live" aria-hidden="true" />
+              <span>Embedding desk · bge-small-en-v1.5 · 384 dims</span>
+            </div>
+          </div>
+        </aside>
       </div>
     </div>
   );

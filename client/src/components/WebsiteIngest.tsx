@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
 import type { SourceDocument, WebsiteCrawlState } from '../api/types';
 import { Alert } from './Alert';
+import { ArrowRightIcon } from './icons';
 import { Spinner } from './Spinner';
 
 export interface CrawlResult {
@@ -175,25 +176,26 @@ export function WebsiteIngest({
         </Alert>
       ) : null}
 
-      <form onSubmit={(e) => { e.preventDefault(); void start(); }} className="row wrap" style={{ gap: '0.6rem' }}>
-        <input
-          className="input"
-          type="url"
-          placeholder="https://example.com"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          disabled={busy || isActive}
-          aria-label="Website URL"
-          style={{ flex: '1 1 260px', minWidth: 0 }}
-          data-testid="website-url-input"
-        />
+      <form onSubmit={(e) => { e.preventDefault(); void start(); }} className="crawl-form">
+        <div className="crawl-field">
+          <input
+            className="input"
+            type="url"
+            placeholder="https://example.com"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            disabled={busy || isActive}
+            aria-label="Website URL"
+            data-testid="website-url-input"
+          />
+        </div>
         <button
           type="submit"
           className="btn btn-primary"
           disabled={busy || isActive || url.trim().length === 0}
           data-testid="website-crawl-button"
         >
-          {busy ? <Spinner /> : null} Crawl Website
+          {busy ? <Spinner /> : null} Crawl website
         </button>
       </form>
       <p className="field-hint mt">
@@ -201,15 +203,15 @@ export function WebsiteIngest({
       </p>
 
       {doc && crawl ? (
-        <div className="mt" data-testid="crawl-progress">
-          <div className="row wrap" style={{ justifyContent: 'space-between', gap: '0.5rem' }}>
-            <div className="row wrap" style={{ gap: '0.4rem' }}>
+        <div className="crawl-progress" data-testid="crawl-progress">
+          <div className="crawl-progress-head">
+            <div className="row wrap crawl-ident">
               <span className={badge?.className}>{badge?.label}</span>
-              <span className="mono small faint" title={doc.websiteUrl ?? undefined}>
+              <span className="mono small faint truncate" title={doc.websiteUrl ?? undefined}>
                 {doc.websiteUrl}
               </span>
             </div>
-            <span className="small faint">
+            <span className="small faint nowrap">
               {crawl.indexed} / {crawl.crawled || crawl.discovered || '—'} pages indexed
             </span>
           </div>
@@ -219,30 +221,26 @@ export function WebsiteIngest({
               style={pct === null ? undefined : { width: `${pct}%` }}
             />
           </div>
-          <div className="row wrap" style={{ gap: '0.4rem', marginTop: '0.5rem' }}>
+          <div className="crawl-counters">
             <span className="badge">{crawl.discovered ?? '—'} discovered</span>
             <span className="badge">{crawl.crawled} crawled</span>
             <span className="badge badge-indexed">{crawl.indexed} indexed</span>
           </div>
-          {crawl.failedDetail ? (
-            <p className="small" style={{ color: 'var(--warning)', marginTop: '0.4rem' }}>
-              {crawl.failedDetail}
-            </p>
-          ) : null}
+          {crawl.failedDetail ? <p className="crawl-note crawl-note-warn">{crawl.failedDetail}</p> : null}
           {crawl.lastError && doc.status !== 'failed' ? (
-            <p className="small faint mt">Transient issue (will retry): {crawl.lastError}</p>
+            <p className="crawl-note">Transient issue (will retry): {crawl.lastError}</p>
           ) : null}
-          {pollError ? <p className="small faint mt">Connection problem — retrying… ({pollError})</p> : null}
+          {pollError ? <p className="crawl-note">Connection problem — retrying… ({pollError})</p> : null}
           {doc.status === 'ready' || doc.status === 'failed' ? (
-            <div className="row wrap mt" style={{ gap: '0.5rem' }}>
-              <p className="small" style={{ color: doc.status === 'ready' ? 'var(--success)' : 'var(--danger)', margin: 0 }}>
+            <div className="crawl-settled">
+              <p className={`small ${doc.status === 'ready' ? 'text-success' : 'text-danger'}`}>
                 {doc.status === 'ready'
                   ? `Crawl complete — ${doc.chunkCount} chunks from ${crawl.indexed} pages are searchable.`
                   : `Crawl failed — ${doc.error ?? crawl.failedDetail ?? 'Unknown error.'}`}
               </p>
               {doc.status === 'ready' ? (
                 <Link to={`/admin/documents/${doc.id}`} className="btn btn-sm">
-                  Open document
+                  Open document <ArrowRightIcon />
                 </Link>
               ) : null}
             </div>

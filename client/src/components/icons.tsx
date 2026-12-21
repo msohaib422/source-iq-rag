@@ -1,18 +1,19 @@
 /**
- * Small stroke icons used by the application shell and dashboard: navigation
- * glyphs, theme toggle and statistic indicators. They draw with `currentColor`
- * at 24×24 and are sized via CSS, keeping the icon language consistent (no
- * external icon package is installed).
+ * The SourceIQ icon language.
+ *
+ * One stroke family drawn with `currentColor` on a 24×24 grid, sized by CSS.
+ * No external icon package: the set stays small and intentional, covering the
+ * shell navigation, the brand glyph and the controls that need a symbol.
  */
 import type { ReactNode } from 'react';
 
-function IconBase({ d, children }: { d?: string; children?: ReactNode }) {
+function IconBase({ d, children, fill = false }: { d?: string; children?: ReactNode; fill?: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
+      fill={fill ? 'currentColor' : 'none'}
       stroke="currentColor"
-      strokeWidth="1.9"
+      strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -24,10 +25,27 @@ function IconBase({ d, children }: { d?: string; children?: ReactNode }) {
   );
 }
 
+/* ------------------------------------------------------------- the mark -- */
+/**
+ * SourceIQ's mark: source lines converging into a single node. It reads as
+ * "many documents in, one grounded answer out" and stays legible at 16px.
+ */
+export function SourceGlyph() {
+  return (
+    <IconBase>
+      <path d="M3 6h7l3.2 6M3 12h10.2M3 18h7l3.2-6" />
+      <circle cx="18" cy="12" r="3.1" />
+      <circle cx="18" cy="12" r="0.7" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
 /* ------------------------------------------------------------ nav glyphs */
 export function DashboardIcon() {
   return (
-    <IconBase d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+    <IconBase>
+      <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+    </IconBase>
   );
 }
 
@@ -60,10 +78,10 @@ export function SettingsIcon() {
 
 export function EvalIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <IconBase>
       <path d="M3 3v18h18" />
       <path d="M7 15l4-4 4 4 5-6" />
-    </svg>
+    </IconBase>
   );
 }
 
@@ -90,7 +108,20 @@ export function BookIcon() {
   );
 }
 
-/* ------------------------------------------------------ theme toggle icons */
+export function ActivityIcon() {
+  return <IconBase d="M22 12h-4l-3 9L9 3l-3 9H2" />;
+}
+
+export function ClockIcon() {
+  return (
+    <IconBase>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </IconBase>
+  );
+}
+
+/* ------------------------------------------------------ theme + controls -- */
 export function SunIcon() {
   return (
     <IconBase>
@@ -104,7 +135,6 @@ export function MoonIcon() {
   return <IconBase d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />;
 }
 
-/* -------------------------------------------------------- password fields */
 export function EyeIcon() {
   return (
     <IconBase d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z">
@@ -117,6 +147,122 @@ export function EyeOffIcon() {
   return (
     <IconBase d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22">
       <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+    </IconBase>
+  );
+}
+
+export function SearchIcon() {
+  return (
+    <IconBase>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </IconBase>
+  );
+}
+
+export function ArrowRightIcon() {
+  return <IconBase d="M5 12h14M13 6l6 6-6 6" />;
+}
+
+export function ArrowLeftIcon() {
+  return <IconBase d="M19 12H5M11 18l-6-6 6-6" />;
+}
+
+export function ChevronDownIcon() {
+  return <IconBase d="m6 9 6 6 6-6" />;
+}
+
+export function UploadIcon() {
+  return (
+    <IconBase>
+      <path d="M12 16V4M7 9l5-5 5 5" />
+      <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+    </IconBase>
+  );
+}
+
+export function GlobeIcon() {
+  return (
+    <IconBase>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" />
+    </IconBase>
+  );
+}
+
+export function CheckIcon() {
+  return <IconBase d="m4 12 5 5L20 6" />;
+}
+
+export function CloseIcon() {
+  return <IconBase d="M6 6l12 12M18 6 6 18" />;
+}
+
+export function LockIcon() {
+  return (
+    <IconBase>
+      <rect x="4" y="10" width="16" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+    </IconBase>
+  );
+}
+
+export function UserIcon() {
+  return (
+    <IconBase>
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </IconBase>
+  );
+}
+
+export function PaletteIcon() {
+  return (
+    <IconBase>
+      <path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 2.5-2.5 2.5 2.5 0 0 1 2.5-2.5H21a9 9 0 0 0-9-13z" />
+      <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="7" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="7" r="1" fill="currentColor" stroke="none" />
+      <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
+export function KeyIcon() {
+  return (
+    <IconBase>
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m10.8 12.2 9.2-9.2M17 6l3 3M14 9l3 3" />
+    </IconBase>
+  );
+}
+
+export function ExternalLinkIcon() {
+  return (
+    <IconBase>
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      <path d="M15 3h6v6M10 14 21 3" />
+    </IconBase>
+  );
+}
+
+export function QuoteIcon() {
+  return (
+    <IconBase>
+      <path d="M10 7H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h3v2a3 3 0 0 1-3 3M21 7h-5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h3v2a3 3 0 0 1-3 3" />
+    </IconBase>
+  );
+}
+
+export function FilterIcon() {
+  return <IconBase d="M3 5h18l-7 8v6l-4 2v-8z" />;
+}
+
+export function LogoutIcon() {
+  return (
+    <IconBase>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="M16 17l5-5-5-5M21 12H9" />
     </IconBase>
   );
 }

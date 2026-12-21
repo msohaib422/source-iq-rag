@@ -1,5 +1,6 @@
 import type { Citation } from '../api/types';
 import { useCopyToClipboard } from '../hooks';
+import { CheckIcon } from './icons';
 
 /** Compact a URL for a badge label: host + path, JS-truncated. */
 function shortUrl(raw: string): string {
@@ -32,7 +33,7 @@ export function CitationList({
       {citations.map((citation, index) => (
         <div className="citation" key={citation.chunkId} data-testid="citation">
           <div className="citation-head">
-            <span className="citation-index">{index + 1}</span>
+            <span className="citation-index">{String(index + 1).padStart(2, '0')}</span>
             <span className="citation-title">{citation.documentTitle}</span>
             {citation.page ? <span className="badge">p. {citation.page}</span> : null}
             {citation.pageUrl ? (
@@ -54,7 +55,13 @@ export function CitationList({
               className="btn btn-sm btn-ghost"
               onClick={() => void copy(citation.snippet, citation.chunkId)}
             >
-              {copied === citation.chunkId ? '✓ Copied' : 'Copy'}
+              {copied === citation.chunkId ? (
+                <>
+                  <CheckIcon /> Copied
+                </>
+              ) : (
+                'Copy'
+              )}
             </button>
             {onOpenDocument ? (
               <button

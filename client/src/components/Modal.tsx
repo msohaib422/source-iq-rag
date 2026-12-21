@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CloseIcon } from './icons';
 
+/**
+ * Dialog primitive.
+ *
+ * Keeps the original contract (open/title/onClose/children/footer) and adds the
+ * accessibility plumbing a modal needs: labelled dialog semantics, Escape to
+ * close, focus moved in on open and restored on close, and a scroll lock while
+ * it is up.
+ */
 export function Modal({
   open,
   title,
@@ -14,46 +23,48 @@ export function Modal({
   footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+  // Keep the latest close handler without re-running the open/close effect on
+  // every parent render (which would steal focus mid-dialog).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    restoreRef.current = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
-    // Move focus into the dialog for keyboard users.
-    ref.current?.querySelector<HTMLElement>('button, input, textarea, select')?.focus();
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    // Focus the dialog itself: Tab then reaches its controls in order.
+    ref.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      restoreRef.current?.focus?.();
+    };
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgb(0 0 0 / 0.6)',
-        display: 'grid',
-        placeItems: 'center',
-        padding: '1rem',
-        zIndex: 100,
-      }}
+      className="modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        ref={ref}
-        className="card pad-lg"
-        style={{ maxWidth: 460, width: '100%', boxShadow: 'var(--shadow-lg)' }}
-      >
-        <h2 style={{ marginBottom: '0.75rem' }}>{title}</h2>
-        {children}
-        {footer ? <div className="row mt" style={{ justifyContent: 'flex-end' }}>{footer}</div> : null}
+      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+        <div className="modal-head">
+          <h2 className="modal-title">{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog">
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer ? <div className="modal-foot">{footer}</div> : null}
       </div>
     </div>
   );
@@ -78,6 +89,11 @@ export function ConfirmDialog({
 }) {
   const [armed, setArmed] = useState(false);
 
+  // A closed dialog must reopen unarmed: the first click always just arms it.
+  useEffect(() => {
+    if (!open) setArmed(false);
+  }, [open]);
+
   return (
     <Modal
       open={open}
@@ -90,7 +106,7 @@ export function ConfirmDialog({
           </button>
           <button
             type="button"
-            className="btn btn-danger"
+            className={`btn btn-danger${armed ? ' armed' : ''}`}
             onClick={() => {
               if (!armed) {
                 setArmed(true);
@@ -106,7 +122,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="muted">{message}</div>
+      <div className="modal-message">{message}</div>
     </Modal>
   );
 }
