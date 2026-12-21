@@ -13,7 +13,11 @@
  */
 import type {
   ChunkRecord,
+  ContentKind,
   DocumentRecord,
+  EvaluationRecord,
+  EvaluationStats,
+  LexicalSearchParams,
   QueryRecord,
   QueryRecordStatus,
   ScoredChunk,
@@ -37,6 +41,10 @@ export interface CreateDocumentInput {
   storagePath: string | null;
   mimeType: string;
   sizeBytes: number;
+  /** Optional website-ingestion metadata (absent for PDF uploads). */
+  sourceType?: 'pdf' | 'website';
+  websiteUrl?: string | null;
+  crawl?: DocumentRecord['crawl'];
 }
 
 export interface CreateChunkInput {
@@ -48,6 +56,13 @@ export interface CreateChunkInput {
   page: number | null;
   charStart: number | null;
   charEnd: number | null;
+  /** Structural role of the chunk text (primary, index, toc, ...). */
+  contentKind?: ContentKind;
+  /** Optional website-ingestion metadata (absent for PDF chunks). */
+  sourceType?: 'pdf' | 'website';
+  pageUrl?: string | null;
+  pageTitle?: string | null;
+  websiteUrl?: string | null;
 }
 
 export interface ListDocumentsOptions {
@@ -60,9 +75,30 @@ export interface ListChunksOptions {
   skip?: number;
 }
 
+/**
+ * Lightweight per-chunk reference used by website ingestion: page URL + ordinal
+ * only, never the chunk text or embedding, so resume/dedupe checks stay cheap
+ * and memory-bounded even for very large documents.
+ */
+export interface ChunkRef {
+  pageUrl: string | null;
+  ordinal: number;
+}
+
 export interface CreateUnansweredQueryInput {
   userId: string;
   question: string;
+}
+
+/**
+ * Fields accepted when persisting an evaluation. Any audit field on
+ * EvaluationRecord may be supplied; the stores default what is missing, so new
+ * fields never require a migration of existing records.
+ */
+export interface CreateEvaluationInput extends Partial<Omit<EvaluationRecord, 'id' | 'userId' | 'createdAt'>> {
+  userId: string;
+  question: string;
+  answer: string;
 }
 
 export interface ListUnansweredQueriesOptions {
@@ -92,6 +128,8 @@ export interface Store {
   // ---- chunks ----
   insertChunks(chunks: CreateChunkInput[]): Promise<ChunkRecord[]>;
   listChunks(documentId: string, options?: ListChunksOptions): Promise<ChunkRecord[]>;
+  /** Page URL + ordinal for every chunk of a document (no text/embedding). */
+  listChunkRefs(documentId: string): Promise<ChunkRef[]>;
   getChunk(id: string, userId: string): Promise<ChunkRecord | null>;
   updateChunk(id: string, userId: string, patch: Partial<Pick<ChunkRecord, 'text' | 'embedding' | 'edited'>>): Promise<
     ChunkRecord | null
@@ -104,6 +142,17 @@ export interface Store {
 
   // ---- vector search ----
   vectorSearch(params: VectorSearchParams): Promise<ScoredChunk[]>;
+  /** Keyword retrieval (Mongo $text / in-memory BM25) for hybrid fusion. */
+  lexicalSearch(params: LexicalSearchParams): Promise<ScoredChunk[]>;
+
+  // ---- evaluations ----
+  createEvaluation(input: CreateEvaluationInput): Promise<EvaluationRecord>;
+  listEvaluations(
+    userId: string,
+    options?: { limit?: number; skip?: number; mode?: 'online' | 'offline' },
+  ): Promise<{ items: EvaluationRecord[]; total: number }>;
+  getEvaluation(id: string, userId: string): Promise<EvaluationRecord | null>;
+  evaluationStats(userId?: string): Promise<EvaluationStats>;
 
   // ---- unanswered queries (Queries Management) ----
   createUnansweredQuery(input: CreateUnansweredQueryInput): Promise<QueryRecord>;

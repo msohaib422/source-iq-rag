@@ -16,9 +16,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '../config/env.js';
 import type { Store } from '../db/store.js';
-import { chunkText, pageForOffset } from './chunker.js';
+import { chunkText, normalizePages, pageForOffset } from './chunker.js';
 import { embedDocuments } from './embeddings.js';
 import { extractPdfText, PdfExtractionError } from './pdf.js';
+import { classifyContent, stripRunningHeaders } from './textStructure.js';
 
 export interface IngestionResult {
   documentId: string;
@@ -54,19 +55,26 @@ export async function ingestDocument(
 ): Promise<IngestionResult> {
   const started = Date.now();
   const { documentId, userId, buffer } = params;
+  let normalisedChars = 0;
 
   try {
     await store.updateDocument(documentId, userId, { status: 'processing', error: null });
 
     // 1. Extract -----------------------------------------------------------
     const extracted = await extractPdfText(buffer);
+    // Drop repeated running headers/footers (GPO stamps, page titles) before
+    // chunking: they waste embedding capacity and pollute retrieval.
+    const cleanedPages = stripRunningHeaders(extracted.pages);
+    // Normalise per page so chunk offsets map exactly onto page numbers.
+    const { text, pageBoundaries } = normalizePages(cleanedPages);
+    normalisedChars = text.length;
     await store.updateDocument(documentId, userId, {
       pageCount: extracted.pageCount,
-      charCount: extracted.text.length,
+      charCount: text.length,
     });
 
     // 2. Chunk -------------------------------------------------------------
-    const pieces = chunkText(extracted.text, { size: env.CHUNK_SIZE, overlap: env.CHUNK_OVERLAP });
+    const pieces = chunkText(text, { size: env.CHUNK_SIZE, overlap: env.CHUNK_OVERLAP, normalized: true });
     if (pieces.length === 0) {
       throw new PdfExtractionError('The PDF produced no usable text after normalisation.');
     }
@@ -92,9 +100,10 @@ export async function ingestDocument(
         ordinal: i,
         text: piece.text,
         embedding: embeddings[i] as number[],
-        page: pageForOffset(piece.charStart, extracted.pageBoundaries),
+        page: pageForOffset(piece.charStart, pageBoundaries),
         charStart: piece.charStart,
         charEnd: piece.charEnd,
+        contentKind: classifyContent(piece.text),
       })),
     );
     const chunkCount = await store.syncChunkCounts(documentId);
@@ -104,7 +113,7 @@ export async function ingestDocument(
       documentId,
       status: 'ready',
       pageCount: extracted.pageCount,
-      charCount: extracted.text.length,
+      charCount: normalisedChars,
       chunkCount,
       dimensions: env.EMBEDDING_DIMENSIONS,
       elapsedMs: Date.now() - started,
@@ -119,7 +128,7 @@ export async function ingestDocument(
       documentId,
       status: 'failed',
       pageCount: 0,
-      charCount: 0,
+      charCount: normalisedChars,
       chunkCount: 0,
       dimensions: env.EMBEDDING_DIMENSIONS,
       elapsedMs: Date.now() - started,

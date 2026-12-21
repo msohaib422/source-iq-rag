@@ -97,6 +97,13 @@ const envSchema = z.object({
   VECTOR_NUM_CANDIDATES: z.coerce.number().int().positive().default(150),
   VECTOR_LIMIT: z.coerce.number().int().positive().default(8),
 
+  // ---- Website ingestion (Firecrawl Crawl API) ----
+  // The key is backend-only; the browser never sees it. Website crawling is
+  // disabled (route returns 503) when the key is absent.
+  FIRECRAWL_API_KEY: z.string().trim().optional(),
+  // Maximum pages a single crawl may collect; kept adjustable and bounded.
+  FIRECRAWL_MAX_PAGES: z.coerce.number().int().min(1).max(10_000).default(100),
+
   // ---- LLM providers ----
   LLM_PROVIDER: z.enum(['groq', 'mistral', 'openrouter', 'openai', 'gemini', 'mock']).default('mock'),
   LLM_MODEL: z.string().optional(),
@@ -104,6 +111,9 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().optional(),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.2),
   LLM_MAX_TOKENS: z.coerce.number().int().positive().default(900),
+  // Per-request timeout and total attempts for transient provider failures.
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  LLM_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(6).default(3),
 
   // ---- Uploads ----
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
@@ -114,6 +124,26 @@ const envSchema = z.object({
 
   // Set by the test-suite to use deterministic, network-free behaviour.
   DISABLE_LLM_REMOTE: boolish(false),
+
+  // ---- RAG enhancement toggles ----
+  SELF_RAG_ENABLED: boolish(true),
+  CRAG_ENABLED: boolish(true),
+  RAG_ONLINE_EVAL: boolish(true),
+  RAG_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  RAG_CORRECT_THRESHOLD: z.coerce.number().min(0).max(1).default(0.35),
+  RAG_AMBIGUOUS_THRESHOLD: z.coerce.number().min(0).max(1).default(0.2),
+  // Hybrid retrieval / reranking / semantic judging can be disabled for
+  // A/B comparisons; all are on by default.
+  RAG_HYBRID_ENABLED: boolish(true),
+  RAG_RERANK_ENABLED: boolish(true),
+  RAG_LLM_JUDGE: boolish(true),
+  // Candidates per retriever before fusion, and the final context budget.
+  RAG_CANDIDATE_LIMIT: z.coerce.number().int().positive().default(100),
+  RAG_CONTEXT_CHUNKS: z.coerce.number().int().positive().max(20).default(6),
+  RAG_MAX_CONTEXT_CHARS: z.coerce.number().int().positive().default(9000),
+  // Optional per-million-token prices; cost stays null (not invented) when unset.
+  RAG_COST_INPUT_PER_1M: z.coerce.number().min(0).optional(),
+  RAG_COST_OUTPUT_PER_1M: z.coerce.number().min(0).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

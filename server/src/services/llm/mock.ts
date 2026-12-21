@@ -8,7 +8,7 @@
  * retrieved chunks (never invented), which also makes it a useful oracle for the
  * automated tests.
  */
-import { LlmConfigurationError, type LlmCompletionRequest, type LlmProvider, type LlmProviderInfo } from './types.js';
+import { LlmConfigurationError, type LlmCompletionRequest, type LlmCompletionResult, type LlmProvider, type LlmProviderInfo } from './types.js';
 import { FALLBACK_REPLY } from '../fallback.js';
 
 const STOP_WORDS = new Set([
@@ -137,6 +137,11 @@ export class MockExtractiveProvider implements LlmProvider {
   async complete(request: LlmCompletionRequest): Promise<string> {
     if (request.signal?.aborted) throw new LlmConfigurationError('Request aborted.');
     return this.buildAnswer(request);
+  }
+
+  async completeDetailed(request: LlmCompletionRequest): Promise<LlmCompletionResult> {
+    // No tokenizer here: usage stays null and the caller marks its estimate.
+    return { text: await this.complete(request), usage: null };
   }
 
   async *stream(request: LlmCompletionRequest): AsyncGenerator<string, void, unknown> {
