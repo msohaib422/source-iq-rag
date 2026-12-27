@@ -109,15 +109,16 @@ function advance(id: string) {
 // ---------------------------------------------------------------------------
 
 describe('POST /api/websites', () => {
-  it('starts a crawl with markdown, main-content and bounded same-domain options', async () => {
+  it('starts a single-page crawl with markdown, main-content and no link discovery', async () => {
     h = await createHarness({ withUser: true });
     const id = await startCrawl('https://www.example.com/guide');
 
     expect(fc.startCrawl).toHaveBeenCalledTimes(1);
     expect(fc.startCrawl).toHaveBeenCalledWith('https://www.example.com/guide', {
-      limit: env.FIRECRAWL_MAX_PAGES,
-      sitemap: 'include',
-      crawlEntireDomain: true,
+      limit: 1,
+      maxDiscoveryDepth: 0,
+      sitemap: 'skip',
+      crawlEntireDomain: false,
       allowExternalLinks: false,
       allowSubdomains: false,
       scrapeOptions: { formats: ['markdown'], onlyMainContent: true },

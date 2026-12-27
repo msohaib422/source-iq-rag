@@ -16,7 +16,7 @@ import { asyncHandler, optionalAuth, validate } from '../middleware/index.js';
 import { recordUnansweredQuery } from '../services/queries.js';
 import { getLlmProvider } from '../services/llm/index.js';
 import { LlmConfigurationError } from '../services/llm/types.js';
-import { answerQuestion, classifyIntent, runRagPipeline, streamAnswer } from '../services/rag.js';
+import { classifyIntent, runRagPipeline } from '../services/rag.js';
 import type { Citation } from '../types/domain.js';
 import { resolveKnowledgeBaseId } from '../services/accounts.js';
 import { getRagConfig } from '../services/ragConfig.js';
@@ -114,12 +114,14 @@ chatRouter.post(
     };
 
     const controller = new AbortController();
-    req.on('close', () => controller.abort());
+    // `res` 'close' fires on both normal completion and client disconnect;
+    // only an unfinished response means the stream was interrupted.
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
 
     let answer = '';
-    let doneSent = false;
     let finalCitations: Citation[] | null = null;
-    let resultMeta: any = null;
 
     try {
       const { result, meta } = await runRagPipeline(
@@ -132,36 +134,42 @@ chatRouter.post(
           ...(input.minScore !== undefined ? { minScore: input.minScore } : {}),
         },
         getLlmProvider(),
+        {
+          signal: controller.signal,
+          onDelta: (text) => {
+            if (controller.signal.aborted) return;
+            answer += text;
+            send('delta', { text });
+          },
+        },
       );
-      resultMeta = meta;
 
-      send('citations', { citations: result.citations, retrievedCount: result.retrievedCount });
+      if (controller.signal.aborted) return;
 
-      const fullAnswer = result.answer;
-      for (const part of fullAnswer.match(/\S+\s*/g) ?? [fullAnswer]) {
-        if (controller.signal.aborted) break;
-        answer += part;
-        send('delta', { text: part });
-      }
-      doneSent = true;
+      // Citations are aligned to what the LLM actually cited, and delivered
+      // before `done` so the client has both the final sources and completion.
       finalCitations = result.citations;
+      send('citations', { citations: result.citations, retrievedCount: result.retrievedCount });
       send('done', { citations: result.citations, answerLength: answer.length });
 
-      if (!controller.signal.aborted && intent.kind === 'knowledge' && finalCitations?.length === 0) {
+      if (controller.signal.aborted) return;
+
+      if (intent.kind === 'knowledge' && finalCitations?.length === 0) {
         await recordUnansweredQuery(req.ctx.store, kbId, input.question);
       }
 
+      await recordEvaluation(req.ctx.store, kbId, input.question, { ...result, meta }, {
+        mode: 'online',
+        documentIds: input.documentIds ?? [],
+        provider: getLlmProvider(),
+      });
+    } catch (err) {
       if (!controller.signal.aborted) {
-        await recordEvaluation(req.ctx.store, kbId, input.question, { ...result, meta }, {
-          mode: 'online',
-          documentIds: input.documentIds ?? [],
+        send('error', {
+          message: err instanceof Error ? err.message : 'Streaming failed.',
+          code: err instanceof LlmConfigurationError ? 'LLM_UNAVAILABLE' : 'STREAM_ERROR',
         });
       }
-    } catch (err) {
-      send('error', {
-        message: err instanceof Error ? err.message : 'Streaming failed.',
-        code: err instanceof LlmConfigurationError ? 'LLM_UNAVAILABLE' : 'STREAM_ERROR',
-      });
     } finally {
       res.end();
     }

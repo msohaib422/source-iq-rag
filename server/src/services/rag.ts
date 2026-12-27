@@ -28,7 +28,7 @@ import type {
 import type { LlmUsage } from './llm/types.js';
 import { embedQuery } from './embeddings.js';
 import { getLlmProvider, type LlmProvider } from './llm/index.js';
-import { applyCleanResponseFormatting } from './formatting.js';
+import { applyCleanResponseFormatting, CleanResponseFormatter } from './formatting.js';
 import { FALLBACK_REPLY } from './fallback.js';
 import { getRagConfig } from './ragConfig.js';
 import {
@@ -43,25 +43,24 @@ import { classifyAnswerStatus, questionCoverage, verifyClaims, type ClaimVerdict
 import { classifyContent, focusWords, keyTerms, referencedInstrument, referencedOrdinals, tokenize } from './textStructure.js';
 
 /** Version of the answering prompt + pipeline behaviour, persisted with evaluations. */
-export const PROMPT_VERSION = 'sourceiq-rag-v2';
+export const PROMPT_VERSION = 'sourceiq-rag-v3';
 
 export const SYSTEM_PROMPT = [
-  'You are SourceIQ, a careful research assistant that answers questions strictly from the numbered context passages supplied by the user.',
+  'You are SourceIQ, a professional and friendly research assistant. Answer the user\'s question in your own natural words using only the numbered source passages provided with it.',
   '',
-  'Grounding rules:',
-  '1. Use only information that appears in the context passages. Never use outside or pretrained knowledge to fill a gap.',
-  '2. If the passages do not contain the answer, respond with exactly: "I\'d be happy to help! This information isn\'t available just yet, but stay tuned for future updates. Could you share a little more detail about what you\'re looking for?" Never guess a date, figure, name, policy or procedure.',
-  '3. If the passages are off-topic, ambiguous or too vague to settle the question, respond with the same friendly message instead of forcing an answer.',
-  '4. When a question has several parts, answer every part the passages support and explicitly name the parts the retrieved passages do not cover. Never say that information is absent from the document itself - you only see retrieved passages, not the whole document.',
-  '5. Be concise and factual. Quote figures, names and dates exactly as written in the passages.',
+  'How to answer:',
+  '- Lead with a direct answer to what was asked, then add explanation or context only when it helps. Match the length to the question: a sentence or two for a simple fact, a clear, well-structured explanation for a complex or multi-part question.',
+  '- Write original, conversational prose. Understand and synthesise the passages rather than reproducing them: combine related information from several passages when useful, and do not copy long stretches verbatim.',
+  '- Preserve important facts, figures, dates, names and legal references exactly as the passages state them. Never mention passage numbers as labels, relevance scores, chunk terms, or how many sources you used.',
   '',
-  'Citation rules:',
-  '6. Cite a passage with its bracketed number, e.g. [1] or [2][3], only when that passage actually supports the claim beside it.',
-  '7. Never invent a citation number that is not in the context, and never imply a source says something it does not.',
+  'Grounding and honesty:',
+  '- Use only information contained in the numbered passages. Do not draw on outside or pretrained knowledge, and never guess a date, figure, name, policy or procedure.',
+  '- If the passages do not contain enough information to answer, reply with exactly: "I\'d be happy to help! This information isn\'t available just yet, but stay tuned for future updates. Could you share a little more detail about what you\'re looking for?" Never claim the information is absent from the document itself - you only see retrieved passages, not the whole document.',
+  '- When a question has several parts, answer every part the passages support and clearly note any part they do not cover.',
   '',
-  'Clean response formatting rules:',
-  '8. Write the answer as clean, direct, natural prose in paragraphs. Inline [n] citations from rules 6-7 are fine - the application removes them and renders its own source list - but never narrate them further: no footnote-style labels, no "source 3" or "passage 2" wording, no mention of chunks, relevance scores or context labels, and never state how many sources were used.',
-  '9. Never append a Sources, References, Bibliography, Further Reading, Works Cited or similar section, never list or enumerate sources at the end, and never cluster citations into a pseudo-list such as "x [1], [2] and [3]" - place each [n] directly beside the claim it supports. End the answer after its final sentence.',
+  'Citations:',
+  '- Place a bracketed passage number such as [1] or [2][3] directly beside each claim it supports, citing only passages that actually back that claim. Never invent a passage number.',
+  '- Do not add a Sources, References, Bibliography or similar section, and do not narrate the citations in prose. End the answer after its final sentence; the application renders the source list separately.',
 ].join('\n');
 
 export interface RetrieveOptions {
@@ -500,10 +499,21 @@ function toCandidate(ranked: RankedChunk): RetrievalCandidate {
   };
 }
 
+/**
+ * Hooks for genuine token-by-token generation. When `onDelta` is supplied,
+ * answer generation consumes `provider.stream()` and forwards cleaned text as
+ * soon as the provider yields it, instead of waiting for a full completion.
+ */
+export interface StreamHooks {
+  onDelta: (text: string) => void;
+  signal?: AbortSignal;
+}
+
 export async function runRagPipeline(
   store: Store,
   options: RetrieveOptions,
   provider: LlmProvider = getLlmProvider(),
+  streamHooks?: StreamHooks,
 ): Promise<{ result: AnswerResult; meta: PipelineMeta }> {
   const started = Date.now();
   const cfg = getRagConfig();
@@ -539,14 +549,20 @@ export async function runRagPipeline(
     return { result, meta };
   };
 
+  /** Emit fixed (non-LLM) replies as one frame - never fake word-by-word streaming. */
+  const emitDirect = (answer: string): string => {
+    if (streamHooks && !streamHooks.signal?.aborted) streamHooks.onDelta(answer);
+    return answer;
+  };
+
   // Conversational / unclear: no retrieval.
   if (intent.kind === 'conversational') {
-    const result = directResult(pickReply(intent.smallTalk, options.question), provider);
+    const result = directResult(emitDirect(pickReply(intent.smallTalk, options.question)), provider);
     meta.answerStatus = 'answered';
     return finish(result);
   }
   if (intent.kind === 'unclear') {
-    const result = directResult(CLARIFY_REPLY, provider);
+    const result = directResult(emitDirect(CLARIFY_REPLY), provider);
     meta.answerStatus = 'answered';
     return finish(result);
   }
@@ -602,7 +618,10 @@ export async function runRagPipeline(
     meta.contextPrecision = null;
     meta.retrievedChunks = [];
     meta.selectedContextChunkIds = [];
-    const result = directResult(withGreeting(FALLBACK_REPLY, intent.greeting, options.question), provider);
+    const result = directResult(
+      emitDirect(withGreeting(FALLBACK_REPLY, intent.greeting, options.question)),
+      provider,
+    );
     return finish(result);
   };
 
@@ -698,7 +717,9 @@ export async function runRagPipeline(
   const { prompt } = buildPrompt(options.question, context.selected);
   let correctiveNote = '';
   let generationAttempt = 0;
-  const generationBudget = Math.max(0, maxRetries - attempt);
+  // Streamed text cannot be taken back, so never re-stream a second generation;
+  // retrieval-level CRAG corrections above already ran before generation began.
+  const generationBudget = streamHooks ? 0 : Math.max(0, maxRetries - attempt);
   let raw = '';
   let answerText = '';
   let verification = verifyClaims('', context.selected);
@@ -707,17 +728,43 @@ export async function runRagPipeline(
 
   while (true) {
     const fullPrompt = correctiveNote ? `${prompt}\n\n${correctiveNote}` : prompt;
-    const completion = provider.completeDetailed
-      ? await provider.completeDetailed({ system: SYSTEM_PROMPT, messages: [{ role: 'user', content: fullPrompt }] })
-      : { text: await provider.complete({ system: SYSTEM_PROMPT, messages: [{ role: 'user', content: fullPrompt }] }), usage: null };
-    if (completion.usage) {
-      meta.tokenUsage = completion.usage;
-      meta.tokenUsageSource = 'provider';
-    } else {
+    if (streamHooks) {
+      const request = {
+        system: SYSTEM_PROMPT,
+        messages: [{ role: 'user' as const, content: fullPrompt }],
+        signal: streamHooks.signal,
+      };
+      const formatter = new CleanResponseFormatter();
+      if (intent.greeting) {
+        streamHooks.onDelta(`${pickReply(intent.greeting, options.question)}\n\n`);
+      }
+      for await (const delta of provider.stream(request)) {
+        if (streamHooks.signal?.aborted) throw new Error('Request aborted.');
+        if (!delta) continue;
+        raw += delta;
+        const visible = formatter.push(delta);
+        if (visible) streamHooks.onDelta(visible);
+      }
+      const tail = formatter.flush();
+      if (tail && !streamHooks.signal?.aborted) streamHooks.onDelta(tail);
+      if (!raw.trim()) {
+        throw new Error(`${provider.name} returned an empty completion.`);
+      }
       meta.tokenUsage = null;
       meta.tokenUsageSource = 'estimated';
+    } else {
+      const completion = provider.completeDetailed
+        ? await provider.completeDetailed({ system: SYSTEM_PROMPT, messages: [{ role: 'user', content: fullPrompt }] })
+        : { text: await provider.complete({ system: SYSTEM_PROMPT, messages: [{ role: 'user', content: fullPrompt }] }), usage: null };
+      if (completion.usage) {
+        meta.tokenUsage = completion.usage;
+        meta.tokenUsageSource = 'provider';
+      } else {
+        meta.tokenUsage = null;
+        meta.tokenUsageSource = 'estimated';
+      }
+      raw = completion.text;
     }
-    raw = completion.text;
     answerText = isTechnicalFallback(raw) ? FALLBACK_REPLY : raw;
     verification = verifyClaims(answerText, context.selected);
     coverage = questionCoverage(options.question, answerText);
@@ -852,24 +899,75 @@ export async function answerQuestion(
   return result;
 }
 
+export type StreamEvent = { type: 'citations' | 'delta' | 'done'; payload: unknown };
+
+/** Minimal async queue bridging pipeline callbacks to an async generator. */
+class StreamEventQueue {
+  #items: StreamEvent[] = [];
+  #waiters: Array<(result: IteratorResult<StreamEvent>) => void> = [];
+  #done = false;
+  #error: unknown = null;
+
+  push(event: StreamEvent): void {
+    const waiter = this.#waiters.shift();
+    if (waiter) waiter({ value: event, done: false });
+    else this.#items.push(event);
+  }
+
+  finish(error?: unknown): void {
+    this.#done = true;
+    this.#error = error;
+    while (this.#waiters.length) {
+      this.#waiters.shift()?.({ value: undefined as unknown as StreamEvent, done: true });
+    }
+  }
+
+  next(): Promise<IteratorResult<StreamEvent>> {
+    if (this.#items.length) return Promise.resolve({ value: this.#items.shift()!, done: false });
+    if (this.#done) {
+      return this.#error
+        ? Promise.reject(this.#error)
+        : Promise.resolve({ value: undefined as unknown as StreamEvent, done: true });
+    }
+    return new Promise((resolve, reject) => {
+      this.#waiters.push((r) => (this.#error ? reject(this.#error) : resolve(r)));
+    });
+  }
+}
+
+/**
+ * Genuine token-streaming wrapper around the RAG pipeline. Deltas are emitted
+ * by `provider.stream()` as the LLM generates them; citations are aligned to
+ * the finished answer before the `done` event.
+ */
 export async function* streamAnswer(
   store: Store,
   options: RetrieveOptions,
   provider: LlmProvider = getLlmProvider(),
-): AsyncGenerator<{ type: 'citations' | 'delta' | 'done'; payload: unknown }> {
-  const { result } = await runRagPipeline(store, options, provider);
+  hooks: { signal?: AbortSignal } = {},
+): AsyncGenerator<StreamEvent> {
+  const queue = new StreamEventQueue();
+  void runRagPipeline(store, options, provider, {
+    signal: hooks.signal,
+    onDelta: (text) => queue.push({ type: 'delta', payload: { text } }),
+  }).then(
+    ({ result }) => {
+      queue.push({
+        type: 'citations',
+        payload: { citations: result.citations, retrievedCount: result.retrievedCount },
+      });
+      queue.push({
+        type: 'done',
+        payload: { citations: result.citations, answerLength: result.answer.length },
+      });
+      queue.finish();
+    },
+    (err) => queue.finish(err),
+  );
 
-  yield { type: 'citations', payload: { citations: result.citations, retrievedCount: result.retrievedCount } };
-
-  let text = '';
-  for (const part of wordGroups(result.answer)) {
-    text += part;
-    yield { type: 'delta', payload: { text: part } };
+  for (;;) {
+    const next = await queue.next();
+    if (next.done) return;
+    yield next.value;
   }
-  yield { type: 'done', payload: { citations: result.citations, answerLength: text.length } };
-}
-
-/** Split into word-sized pieces so a fixed reply still streams like an answer. */
-function* wordGroups(text: string): Generator<string, void, unknown> {
-  for (const part of text.match(/\S+\s*/g) ?? [text]) yield part;
 }

@@ -103,7 +103,7 @@ export async function createWebsiteCrawl(
   });
 
   try {
-    crawl.jobId = await startCrawlJob(params.url, env.FIRECRAWL_MAX_PAGES);
+    crawl.jobId = await startCrawlJob(params.url);
     crawl.updatedAt = new Date();
     const updated = await store.updateDocument(document.id, params.userId, {
       status: 'processing',
