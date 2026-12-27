@@ -31,7 +31,7 @@ export function PublicLayout() {
           </span>
         </NavLink>
 
-        <div className="header-actions">
+        <div className="public-actions">
           {user ? (
             <button
               type="button"

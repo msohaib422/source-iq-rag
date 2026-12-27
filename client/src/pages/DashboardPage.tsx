@@ -55,7 +55,7 @@ export function DashboardPage() {
   const recent = (docs.data?.documents ?? []).slice(0, 5);
 
   return (
-    <div>
+    <div className="page page-dashboard">
       <div className="card page-hero page-head">
         <div>
           <h1>Welcome back{user?.name ? `, ${user.name.split(' ')[0]}` : ''}</h1>

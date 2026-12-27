@@ -30,7 +30,7 @@ export function AdminLayout() {
   const navigate = useNavigate();
 
   return (
-    <div className="app-shell">
+    <div className="app-shell app-shell--admin">
       <header className="app-header">
         <NavLink to="/admin" className="brand">
           <span className="brand-mark" aria-hidden="true">

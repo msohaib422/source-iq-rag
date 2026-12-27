@@ -208,15 +208,21 @@ export class OpenAiCompatibleProvider implements LlmProvider {
 
   async *stream(request: LlmCompletionRequest): AsyncGenerator<string, void, unknown> {
     const client = this.ensureClient();
-    const iterator = await client.chat.completions.create(
-      {
-        model: this.model,
-        messages: this.toMessages(request),
-        temperature: request.temperature ?? env.LLM_TEMPERATURE,
-        max_tokens: request.maxTokens ?? env.LLM_MAX_TOKENS,
-        stream: true,
-      },
-      { signal: request.signal },
+    // Retry only while establishing the stream: once tokens are flowing, a
+    // retry would duplicate text already delivered to the client.
+    const iterator = await this.withRetry(
+      () =>
+        client.chat.completions.create(
+          {
+            model: this.model,
+            messages: this.toMessages(request),
+            temperature: request.temperature ?? env.LLM_TEMPERATURE,
+            max_tokens: request.maxTokens ?? env.LLM_MAX_TOKENS,
+            stream: true,
+          },
+          { signal: request.signal },
+        ),
+      request.signal,
     );
     for await (const part of iterator) {
       const delta = part.choices?.[0]?.delta?.content;

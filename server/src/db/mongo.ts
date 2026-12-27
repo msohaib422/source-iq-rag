@@ -74,6 +74,12 @@ const documentSchema = new Schema(
     title: { type: String, required: true, trim: true },
     originalName: { type: String, required: true },
     storagePath: { type: String, default: null },
+    // Persistent PDF storage metadata (additive; legacy rows keep storagePath).
+    storageBackend: { type: String, enum: ['local', 'cloudinary'], default: undefined },
+    cloudinaryPublicId: { type: String, default: null },
+    cloudinaryResourceType: { type: String, default: null },
+    cloudinaryDeliveryType: { type: String, default: null },
+    cloudinaryFormat: { type: String, default: null },
     mimeType: { type: String, default: 'application/pdf' },
     sizeBytes: { type: Number, required: true, default: 0 },
     pageCount: { type: Number, default: 0 },
@@ -205,6 +211,13 @@ function mapDocument(raw: Doc): DocumentRecord {
     title: String(raw.title),
     originalName: String(raw.originalName),
     storagePath: (raw.storagePath as string | null) ?? null,
+    ...(raw.storageBackend === 'local' || raw.storageBackend === 'cloudinary'
+      ? { storageBackend: raw.storageBackend }
+      : {}),
+    cloudinaryPublicId: (raw.cloudinaryPublicId as string | null) ?? null,
+    cloudinaryResourceType: (raw.cloudinaryResourceType as string | null) ?? null,
+    cloudinaryDeliveryType: (raw.cloudinaryDeliveryType as string | null) ?? null,
+    cloudinaryFormat: (raw.cloudinaryFormat as string | null) ?? null,
     mimeType: String(raw.mimeType ?? 'application/pdf'),
     sizeBytes: Number(raw.sizeBytes ?? 0),
     pageCount: Number(raw.pageCount ?? 0),
@@ -467,6 +480,8 @@ export class MongoStore implements Store {
     const allowed: Record<string, unknown> = {};
     for (const key of [
       'title', 'status', 'error', 'pageCount', 'charCount', 'chunkCount', 'storagePath',
+      'storageBackend', 'cloudinaryPublicId', 'cloudinaryResourceType',
+      'cloudinaryDeliveryType', 'cloudinaryFormat',
       'sizeBytes', 'sourceType', 'websiteUrl', 'crawl',
     ] as const) {
       if (patch[key] !== undefined) allowed[key] = patch[key];

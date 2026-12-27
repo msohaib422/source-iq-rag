@@ -39,6 +39,12 @@ export interface CreateDocumentInput {
   title: string;
   originalName: string;
   storagePath: string | null;
+  /** Storage backend and Cloudinary metadata (optional for legacy/local documents). */
+  storageBackend?: DocumentRecord['storageBackend'];
+  cloudinaryPublicId?: string | null;
+  cloudinaryResourceType?: string | null;
+  cloudinaryDeliveryType?: string | null;
+  cloudinaryFormat?: string | null;
   mimeType: string;
   sizeBytes: number;
   /** Optional website-ingestion metadata (absent for PDF uploads). */

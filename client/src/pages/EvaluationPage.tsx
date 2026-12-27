@@ -19,7 +19,7 @@ export function EvaluationPage() {
   );
 
   return (
-    <div>
+    <div className="page page-evaluations">
       <div className="card page-hero page-head">
         <div>
           <h1>RAG Evaluation</h1>
@@ -85,7 +85,7 @@ export function EvaluationPage() {
             <h2>Evaluation history</h2>
             <p className="section-sub">Recent evaluated queries.</p>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="segmented">
             {(['all', 'online', 'offline'] as const).map((m) => (
               <button
                 key={m}
@@ -105,29 +105,31 @@ export function EvaluationPage() {
         ) : (list.data?.items?.length ?? 0) === 0 ? (
           <div className="center-state"><p>No evaluations yet.</p></div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <div className="eval-table-wrap">
+            <table className="eval-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: 'left', padding: 8 }}>Question</th>
-                  <th style={{ textAlign: 'left', padding: 8 }}>Faithfulness</th>
-                  <th style={{ textAlign: 'left', padding: 8 }}>Relevancy</th>
-                  <th style={{ textAlign: 'left', padding: 8 }}>Quality</th>
-                  <th style={{ textAlign: 'left', padding: 8 }}>Mode</th>
-                  <th style={{ textAlign: 'left', padding: 8 }}>Date</th>
+                  <th>Question</th>
+                  <th>Faithfulness</th>
+                  <th>Relevancy</th>
+                  <th>Quality</th>
+                  <th>Mode</th>
+                  <th>Date</th>
                 </tr>
               </thead>
               <tbody>
                 {list.data!.items.map((e) => (
-                  <tr key={e.id} style={{ borderTop: '1px solid var(--border, #eee)' }}>
-                    <td style={{ padding: 8, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <tr key={e.id}>
+                    <td className="eval-question-cell">
                       <Link to={`/admin/evaluations/${e.id}`}>{e.question}</Link>
                     </td>
-                    <td style={{ padding: 8 }}>{e.faithfulnessScore !== null ? (e.faithfulnessScore * 100).toFixed(0) + '%' : '—'}</td>
-                    <td style={{ padding: 8 }}>{e.answerRelevancyScore !== null ? (e.answerRelevancyScore * 100).toFixed(0) + '%' : '—'}</td>
-                    <td style={{ padding: 8 }}>{e.retrievalQuality ?? '—'}</td>
-                    <td style={{ padding: 8 }}>{e.mode}</td>
-                    <td style={{ padding: 8 }}>{new Date(e.createdAt).toLocaleString()}</td>
+                    <td>{e.faithfulnessScore !== null ? (e.faithfulnessScore * 100).toFixed(0) + '%' : '—'}</td>
+                    <td>{e.answerRelevancyScore !== null ? (e.answerRelevancyScore * 100).toFixed(0) + '%' : '—'}</td>
+                    <td>{e.retrievalQuality ?? '—'}</td>
+                    <td>
+                      <span className="badge mode-badge">{e.mode}</span>
+                    </td>
+                    <td className="eval-date-cell">{new Date(e.createdAt).toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>

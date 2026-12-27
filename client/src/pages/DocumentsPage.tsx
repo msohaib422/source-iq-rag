@@ -173,7 +173,7 @@ export function DocumentsPage() {
   const allSelected = list.length > 0 && list.every((d) => selected.has(d.id));
 
   return (
-    <div>
+    <div className="page page-documents">
       <div className="page-head">
         <div>
           <h1>Documents</h1>
@@ -193,27 +193,29 @@ export function DocumentsPage() {
 
       {isAdmin ? (
         <>
-          <div className="card mb">
-            <UploadZone onUploaded={onUploaded} />
-          </div>
-          <div className="card mb">
-            <div className="section-head">
-              <h2>Crawl a website</h2>
+          <div className="ingest-grid mb">
+            <div className="card mb ingest-card">
+              <UploadZone onUploaded={onUploaded} />
             </div>
-            <WebsiteIngest
-              onSettled={onCrawlSettled}
-              onStarted={() => void documents.refetch(true)}
-              resumeFrom={list.find(
-                (d) => d.sourceType === 'website' && (d.status === 'processing' || d.status === 'pending'),
-              )}
-            />
+            <div className="card mb ingest-card">
+              <div className="section-head">
+                <h2>Crawl a website</h2>
+              </div>
+              <WebsiteIngest
+                onSettled={onCrawlSettled}
+                onStarted={() => void documents.refetch(true)}
+                resumeFrom={list.find(
+                  (d) => d.sourceType === 'website' && (d.status === 'processing' || d.status === 'pending'),
+                )}
+              />
+            </div>
           </div>
         </>
       ) : null}
 
-      <div className="card">
-        <div className="row wrap mb" style={{ justifyContent: 'space-between' }}>
-          <div className="row wrap">
+      <div className="card library-card">
+        <div className="row wrap mb library-toolbar">
+          <div className="row wrap filter-group">
             {FILTERS.map((filter) => (
               <button
                 key={filter.value}
@@ -226,8 +228,7 @@ export function DocumentsPage() {
             ))}
           </div>
           <input
-            className="input"
-            style={{ maxWidth: 260 }}
+            className="input search-input"
             type="search"
             placeholder="Search titles…"
             value={search}
@@ -237,7 +238,7 @@ export function DocumentsPage() {
         </div>
 
         {isAdmin && list.length > 0 ? (
-          <div className="row wrap mb" style={{ justifyContent: 'space-between' }}>
+          <div className="row wrap mb bulk-bar">
             <div className="row wrap">
               <label className="row" style={{ gap: '0.45rem', cursor: 'pointer' }}>
                 <input

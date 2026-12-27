@@ -30,30 +30,18 @@ export function Modal({
 
   return (
     <div
+      className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgb(0 0 0 / 0.6)',
-        display: 'grid',
-        placeItems: 'center',
-        padding: '1rem',
-        zIndex: 100,
-      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        ref={ref}
-        className="card pad-lg"
-        style={{ maxWidth: 460, width: '100%', boxShadow: 'var(--shadow-lg)' }}
-      >
-        <h2 style={{ marginBottom: '0.75rem' }}>{title}</h2>
+      <div ref={ref} className="card pad-lg modal-card">
+        <h2 className="modal-title">{title}</h2>
         {children}
-        {footer ? <div className="row mt" style={{ justifyContent: 'flex-end' }}>{footer}</div> : null}
+        {footer ? <div className="row mt modal-footer">{footer}</div> : null}
       </div>
     </div>
   );

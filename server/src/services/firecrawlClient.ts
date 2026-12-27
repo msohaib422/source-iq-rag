@@ -6,8 +6,8 @@
  * API key directly:
  *
  *  - lazy client construction; the key is backend-only (env, never the client);
- *  - crawl start options: markdown + main-content extraction, bounded page
- *    limit, same-domain crawling only;
+ *  - crawl start options: markdown + main-content extraction, limited to the
+ *    single submitted page (no link, sitemap or domain discovery);
  *  - status polling with auto-pagination OFF, so every poll returns exactly one
  *    results page no matter how large the crawl grows;
  *  - manual, origin-validated fetching of the `next` cursor, so resumption
@@ -90,13 +90,15 @@ function allowedCrawlOrigins(): Set<string> {
   return origins;
 }
 
-/** Start an async crawl. Returns the Firecrawl job id used by every later poll. */
-export async function startWebsiteCrawl(url: string, limit: number): Promise<string> {
+/** Start an async single-page crawl. Returns the Firecrawl job id used by every later poll. */
+export async function startWebsiteCrawl(url: string): Promise<string> {
   const options: CrawlOptions = {
-    limit,
-    // Stay on the submitted domain: no subdomains, no external links.
-    sitemap: 'include',
-    crawlEntireDomain: true,
+    // Crawl only the submitted URL: never follow internal/external links,
+    // discover sitemap entries, or recurse into other pages.
+    limit: 1,
+    maxDiscoveryDepth: 0,
+    sitemap: 'skip',
+    crawlEntireDomain: false,
     allowExternalLinks: false,
     allowSubdomains: false,
     scrapeOptions: { formats: ['markdown'], onlyMainContent: true },
