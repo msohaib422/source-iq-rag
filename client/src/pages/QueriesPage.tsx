@@ -147,7 +147,7 @@ export function QueriesPage() {
   }
 
   return (
-    <div>
+    <div className="page page-queries">
       <div className="page-head">
         <div>
           <h1>Queries</h1>
@@ -175,7 +175,7 @@ export function QueriesPage() {
       ) : (
         <>
           {list.length > 0 ? (
-            <div className="row wrap mb" style={{ justifyContent: 'space-between' }}>
+            <div className="row wrap mb bulk-bar">
               <div className="row wrap">
                 <label className="row" style={{ gap: '0.45rem', cursor: 'pointer' }}>
                   <input
@@ -215,6 +215,7 @@ export function QueriesPage() {
             </div>
           ) : null}
 
+          <div className="queries-board">
           <div className="card mb">
             <div className="section-head">
               <h2>Pending</h2>
@@ -268,6 +269,7 @@ export function QueriesPage() {
                 ))}
               </div>
             )}
+          </div>
           </div>
         </>
       )}

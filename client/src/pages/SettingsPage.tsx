@@ -77,7 +77,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div>
+    <div className="page page-settings">
       <div className="page-head">
         <div>
           <h1>Settings</h1>
@@ -85,10 +85,11 @@ export function SettingsPage() {
         </div>
       </div>
 
-      <div className="card mb">
-        <h2>Appearance</h2>
-        <p className="small faint" style={{ marginBottom: '0.75rem' }}>Choose the interface theme.</p>
-        <div className="row" style={{ gap: '0.5rem' }}>
+      <div className="settings-grid">
+        <div className="card mb">
+          <h2>Appearance</h2>
+          <p className="small faint settings-note">Choose the interface theme.</p>
+          <div className="row theme-choice-row">
           <button
             type="button"
             className={`btn btn-sm${theme === 'light' ? ' btn-primary' : ''}`}
@@ -160,7 +161,7 @@ export function SettingsPage() {
         <form onSubmit={handlePasswordSubmit}>
           <div className="field">
             <label htmlFor="settings-current">Current password</label>
-            <div className="row" style={{ gap: '0.5rem' }}>
+            <div className="row password-row">
               <input
                 id="settings-current"
                 className="input"
@@ -177,7 +178,7 @@ export function SettingsPage() {
           </div>
           <div className="field">
             <label htmlFor="settings-new">New password</label>
-            <div className="row" style={{ gap: '0.5rem' }}>
+            <div className="row password-row">
               <input
                 id="settings-new"
                 className="input"
@@ -194,7 +195,7 @@ export function SettingsPage() {
           </div>
           <div className="field">
             <label htmlFor="settings-confirm">Confirm new password</label>
-            <div className="row" style={{ gap: '0.5rem' }}>
+            <div className="row password-row">
               <input
                 id="settings-confirm"
                 className="input"
@@ -213,6 +214,7 @@ export function SettingsPage() {
             {passwordBusy ? <Spinner size="sm" /> : null} Change password
           </button>
         </form>
+        </div>
       </div>
     </div>
   );

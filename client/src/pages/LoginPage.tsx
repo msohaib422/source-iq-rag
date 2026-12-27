@@ -40,7 +40,7 @@ export function LoginPage() {
           <span className="brand-mark" aria-hidden="true">
             S
           </span>
-          <span style={{ fontWeight: 700, fontSize: '1.15rem', letterSpacing: '-0.03em' }}>SourceIQ</span>
+          <span className="auth-wordmark">SourceIQ</span>
         </div>
         <p className="auth-sub">Admin sign in — manage documents, chunks and system diagnostics.</p>
 

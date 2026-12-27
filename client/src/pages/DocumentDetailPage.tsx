@@ -111,7 +111,7 @@ export function DocumentDetailPage() {
   }
 
   return (
-    <div>
+    <div className="page page-document">
       <div className="page-head">
         <div style={{ minWidth: 0 }}>
           <Link to="/admin/documents" className="small faint">
@@ -154,7 +154,7 @@ export function DocumentDetailPage() {
             · {document_.pageCount} pages · {total} chunks · {(document_.sizeBytes / 1024).toFixed(0)} KB
           </p>
         </div>
-        <div className="row wrap">
+        <div className="row wrap detail-actions">
           <StatusBadge status={document_.status} />
           {isAdmin ? (
             <>
@@ -220,7 +220,7 @@ export function DocumentDetailPage() {
         </Alert>
       ) : null}
 
-      <div className="card">
+      <div className="card chunks-card">
         <div className="section-head">
           <h2>Chunks</h2>
           {totalPages > 1 ? (
@@ -269,7 +269,11 @@ export function DocumentDetailPage() {
                 key={chunk.id}
                 style={
                   highlightChunkId === chunk.id
-                    ? { outline: '2px solid var(--accent)', borderRadius: 'var(--radius)' }
+                    ? {
+                        outline: '2px solid var(--brand)',
+                        outlineOffset: '3px',
+                        borderRadius: 'var(--radius)',
+                      }
                     : undefined
                 }
               >
