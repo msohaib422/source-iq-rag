@@ -151,6 +151,15 @@ export class MemoryStore implements Store {
       title: input.title,
       originalName: input.originalName,
       storagePath: input.storagePath,
+      ...(input.storageBackend !== undefined ? { storageBackend: input.storageBackend } : {}),
+      ...(input.cloudinaryPublicId !== undefined ? { cloudinaryPublicId: input.cloudinaryPublicId } : {}),
+      ...(input.cloudinaryResourceType !== undefined
+        ? { cloudinaryResourceType: input.cloudinaryResourceType }
+        : {}),
+      ...(input.cloudinaryDeliveryType !== undefined
+        ? { cloudinaryDeliveryType: input.cloudinaryDeliveryType }
+        : {}),
+      ...(input.cloudinaryFormat !== undefined ? { cloudinaryFormat: input.cloudinaryFormat } : {}),
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       pageCount: 0,
@@ -191,6 +200,8 @@ export class MemoryStore implements Store {
     if (!doc || doc.userId !== userId) return null;
     const keys = [
       'title', 'status', 'error', 'pageCount', 'charCount', 'chunkCount', 'storagePath',
+      'storageBackend', 'cloudinaryPublicId', 'cloudinaryResourceType',
+      'cloudinaryDeliveryType', 'cloudinaryFormat',
       'sizeBytes', 'sourceType', 'websiteUrl', 'crawl',
     ] as const;
     for (const key of keys) {

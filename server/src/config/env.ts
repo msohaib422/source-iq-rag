@@ -6,6 +6,7 @@
  * (b) misconfiguration fails fast at boot with an actionable message instead of
  * surfacing as a confusing runtime error deep in a request handler.
  */
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config as loadDotenvFile } from 'dotenv';
@@ -32,6 +33,16 @@ try {
   // result either way.
 }
 
+/** Vercel Functions have a read-only application directory and a writable `/tmp`. */
+export const isServerless = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
+const vercelOrigins = [
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null,
+]
+  .filter((o): o is string => Boolean(o))
+  .join(',');
+
 const boolish = (defaultValue: boolean) =>
   z
     .union([z.boolean(), z.string()])
@@ -48,7 +59,9 @@ const envSchema = z.object({
   HOST: z.string().default('0.0.0.0'),
 
   // Comma separated list of origins allowed to call the API.
-  CORS_ORIGINS: z.string().default('http://localhost:5173,http://127.0.0.1:5173'),
+  CORS_ORIGINS: z
+    .string()
+    .default(['http://localhost:5173', 'http://127.0.0.1:5173', vercelOrigins].filter(Boolean).join(',')),
 
   // JWT signing secret. Required outside development/test.
   JWT_SECRET: z.string().min(16).default('sourceiq-dev-only-insecure-secret-change-me'),
@@ -82,7 +95,13 @@ const envSchema = z.object({
   // substitute another model or another quantisation variant.
   EMBEDDING_DTYPE: z.string().default('fp32'),
   // Project-local cache directory for the downloaded ONNX weights.
-  EMBEDDING_CACHE_DIR: z.string().default(path.join(SERVER_ROOT, 'models')),
+  EMBEDDING_CACHE_DIR: z
+    .string()
+    .default(
+      isServerless
+        ? path.join(os.tmpdir(), 'sourceiq-models')
+        : path.join(SERVER_ROOT, 'models'),
+    ),
   EMBEDDING_MAX_TOKENS: z.coerce.number().int().positive().default(512),
   EMBEDDING_BATCH_SIZE: z.coerce.number().int().positive().default(16),
   // Preload weights during boot instead of lazily on the first request.
@@ -117,7 +136,26 @@ const envSchema = z.object({
 
   // ---- Uploads ----
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
-  UPLOAD_DIR: z.string().default(path.join(SERVER_ROOT, 'uploads')),
+  UPLOAD_DIR: z
+    .string()
+    .default(
+      isServerless
+        ? path.join(os.tmpdir(), 'sourceiq-uploads')
+        : path.join(SERVER_ROOT, 'uploads'),
+    ),
+
+  // ---- Persistent PDF storage (Cloudinary) ----
+  // Server-side only: never expose any of these to the browser (no VITE_* prefix).
+  // When all three are set, original PDFs are stored as authenticated raw assets
+  // instead of on the local filesystem. On Vercel they are required for uploads.
+  CLOUDINARY_CLOUD_NAME: z.string().trim().optional(),
+  CLOUDINARY_API_KEY: z.string().trim().optional(),
+  CLOUDINARY_API_SECRET: z.string().trim().optional(),
+  CLOUDINARY_FOLDER: z.string().trim().default('sourceiq/documents'),
+  // Conservative default matching the Cloudinary Free plan's 10 MB raw-file cap.
+  CLOUDINARY_MAX_UPLOAD_MB: z.coerce.number().int().positive().default(10),
+  // Short-lived signed URL used only for server-side reprocessing downloads.
+  CLOUDINARY_DOWNLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(120),
 
   // When true the server refuses to start if the embedding model cannot load.
   STRICT_EMBEDDINGS: boolish(true),
@@ -168,6 +206,18 @@ function loadEnv(): Env {
   env.EMBEDDING_CACHE_DIR = path.resolve(SERVER_ROOT, env.EMBEDDING_CACHE_DIR);
   env.UPLOAD_DIR = path.resolve(SERVER_ROOT, env.UPLOAD_DIR);
 
+  // Vercel Functions can only write to /tmp. If a relative dev path (e.g.
+  // ./models from server/.env) resolves inside the read-only app directory,
+  // redirect it to /tmp while honouring explicit /tmp/... overrides.
+  if (isServerless) {
+    for (const key of ['EMBEDDING_CACHE_DIR', 'UPLOAD_DIR'] as const) {
+      const resolved = env[key];
+      if (resolved === SERVER_ROOT || resolved.startsWith(`${SERVER_ROOT}${path.sep}`)) {
+        env[key] = path.join(os.tmpdir(), key === 'EMBEDDING_CACHE_DIR' ? 'sourceiq-models' : 'sourceiq-uploads');
+      }
+    }
+  }
+
   if (env.NODE_ENV === 'production' && env.JWT_SECRET.startsWith('sourceiq-dev-only')) {
     throw new Error(
       'JWT_SECRET still holds the development placeholder. Set a strong secret before running in production.',
@@ -198,6 +248,13 @@ export const env: Env = loadEnv();
 export const isTest = env.NODE_ENV === 'test';
 export const isProd = env.NODE_ENV === 'production';
 
+/** True when the server-side Cloudinary credentials needed for PDF storage are present. */
+export function isCloudinaryConfigured(e: Env = env): boolean {
+  return Boolean(
+    e.CLOUDINARY_CLOUD_NAME?.trim() && e.CLOUDINARY_API_KEY?.trim() && e.CLOUDINARY_API_SECRET?.trim(),
+  );
+}
+
 /** Resolve the datastore driver: explicit STORE_DRIVER wins, otherwise Atlas when a URI is present. */
 export function resolveStoreDriver(e: Env = env): 'atlas' | 'memory' {
   if (e.STORE_DRIVER) return e.STORE_DRIVER;
@@ -212,7 +269,11 @@ export function publicConfig(e: Env = env) {
       modelId: e.EMBEDDING_MODEL_ID,
       dimensions: e.EMBEDDING_DIMENSIONS,
       dtype: e.EMBEDDING_DTYPE,
-      cacheDir: path.relative(REPO_ROOT, path.resolve(e.EMBEDDING_CACHE_DIR)) || e.EMBEDDING_CACHE_DIR,
+      cacheDir: (() => {
+        const resolved = path.resolve(e.EMBEDDING_CACHE_DIR);
+        const rel = path.relative(REPO_ROOT, resolved);
+        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : resolved;
+      })(),
       maxTokens: e.EMBEDDING_MAX_TOKENS,
       pooling: 'cls',
       normalize: true,

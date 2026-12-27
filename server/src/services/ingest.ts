@@ -11,9 +11,6 @@
  * rather than an optimistic spinner. Failures are recorded on the document and
  * never leave it stuck in `processing`.
  */
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { env } from '../config/env.js';
 import type { Store } from '../db/store.js';
 import { chunkText, normalizePages, pageForOffset } from './chunker.js';
@@ -30,23 +27,6 @@ export interface IngestionResult {
   dimensions: number;
   elapsedMs: number;
   error?: string;
-}
-
-export async function persistUpload(buffer: Buffer, originalName: string): Promise<string> {
-  await fs.mkdir(env.UPLOAD_DIR, { recursive: true });
-  // Never trust the client filename on disk - generate our own and keep the
-  // original only as metadata.
-  const storagePath = path.join(env.UPLOAD_DIR, `${randomUUID()}.pdf`);
-  await fs.writeFile(storagePath, buffer);
-  return storagePath;
-}
-
-export async function deleteUpload(storagePath: string | null): Promise<void> {
-  if (!storagePath) return;
-  const resolved = path.resolve(storagePath);
-  const uploadsRoot = path.resolve(env.UPLOAD_DIR);
-  if (!resolved.startsWith(uploadsRoot)) return; // never delete outside the upload dir
-  await fs.rm(resolved, { force: true });
 }
 
 export async function ingestDocument(

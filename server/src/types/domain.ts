@@ -56,12 +56,25 @@ export interface WebsiteCrawlState {
   completedAt: Date | null;
 }
 
+export type PdfStorageBackend = 'local' | 'cloudinary';
+
 export interface DocumentRecord {
   id: string;
   userId: string;
   title: string;
   originalName: string;
+  /** Absolute path of a legacy/local PDF; null for Cloudinary and website documents. */
   storagePath: string | null;
+  /** Backend holding the original PDF (absent on legacy rows; inferred when needed). */
+  storageBackend?: PdfStorageBackend;
+  /** Cloudinary public ID of the original PDF (raw assets include the .pdf extension). */
+  cloudinaryPublicId?: string | null;
+  /** Cloudinary resource type (raw for original PDFs). */
+  cloudinaryResourceType?: string | null;
+  /** Cloudinary delivery type (authenticated for original PDFs). */
+  cloudinaryDeliveryType?: string | null;
+  /** Format of the stored Cloudinary asset (pdf). */
+  cloudinaryFormat?: string | null;
   mimeType: string;
   sizeBytes: number;
   pageCount: number;

@@ -1,11 +1,11 @@
 import path from 'node:path';
-import fs from 'node:fs/promises';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { asyncHandler, optionalAuth, requireAuth, validate } from '../middleware/index.js';
-import { deleteUpload, ingestDocument, persistUpload, reembedDocument } from '../services/ingest.js';
+import { ingestDocument, reembedDocument } from '../services/ingest.js';
+import { deletePdf, loadPdf, storePdf } from '../services/pdfStorage.js';
 import { resolveKnowledgeBaseId } from '../services/accounts.js';
 import { badRequest, notFound, unprocessable } from '../utils/errors.js';
 import { chunksQuerySchema, documentQuerySchema, idParamSchema, reindexSchema, updateDocumentSchema } from './schemas.js';
@@ -68,12 +68,12 @@ documentsRouter.post(
     if (file.size === 0) throw unprocessable('The uploaded file is empty.');
 
     const kbId = await resolveKnowledgeBaseId(req.ctx.store, req.user!);
-    const storagePath = await persistUpload(file.buffer, file.originalname);
+    const stored = await storePdf(file.buffer, file.originalname);
     const document = await req.ctx.store.createDocument({
       userId: kbId,
       title: titleFromFilename(file.originalname),
       originalName: path.basename(file.originalname),
-      storagePath,
+      ...stored,
       mimeType: file.mimetype || 'application/pdf',
       sizeBytes: file.size,
     });
@@ -160,8 +160,8 @@ documentsRouter.post(
     if (reprocess) {
       // Full re-run of the ingestion pipeline from the stored original file:
       // the document keeps its id and metadata, only its chunks are rebuilt.
-      if (!document.storagePath) throw badRequest('This document has no stored file to reprocess.');
-      const buffer = await fs.readFile(document.storagePath);
+      // Cloudinary makes this work from any Vercel serverless instance.
+      const buffer = await loadPdf(document);
       const ingestion = await ingestDocument(req.ctx.store, { documentId: id, userId: kbId, buffer });
       const updated = await req.ctx.store.getDocument(id, kbId);
       req.ctx.invalidateTitle(id);
@@ -189,7 +189,7 @@ documentsRouter.delete(
     if (!document) throw notFound('Document not found.');
 
     await req.ctx.store.deleteDocument(id, kbId);
-    await deleteUpload(document.storagePath);
+    await deletePdf(document);
     req.ctx.invalidateTitle(id);
     res.status(204).end();
   }),

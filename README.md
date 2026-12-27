@@ -37,6 +37,7 @@ React 19 + Vite  ──►  Express 4 + TypeScript  ──►  MongoDB Atlas (Ve
 - [Tests](#tests)
 - [Verification status](#verification-status)
 - [Production build](#production-build)
+- [Deploy to Vercel (single project)](#deploy-to-vercel-single-project)
 - [How the retrieval pipeline works](#how-the-retrieval-pipeline-works)
 - [Project layout](#project-layout)
 - [Scripts reference](#scripts-reference)
@@ -189,7 +190,13 @@ and the offline LLM provider. To use Atlas, set `MONGODB_URI`.
 | `VECTOR_INDEX_NAME` | `vector_index` | Must match the Atlas index name |
 | `LLM_PROVIDER` | `mock` | `mock` \| `groq` \| `mistral` \| `openrouter` \| `openai` \| `gemini` |
 | `LLM_API_KEY` | *(empty)* | Key for the selected provider (or use the provider-specific var) |
-| `MAX_UPLOAD_MB` | `25` | Upload size limit |
+| `MAX_UPLOAD_MB` | `25` | Upload size limit (`4` on Vercel) |
+| `CLOUDINARY_CLOUD_NAME` | *(empty)* | Cloudinary cloud name for persistent PDF storage (server-side only) |
+| `CLOUDINARY_API_KEY` | *(empty)* | Cloudinary API key (server-side only) |
+| `CLOUDINARY_API_SECRET` | *(empty)* | Cloudinary API secret (server-side only) |
+| `CLOUDINARY_FOLDER` | `sourceiq/documents` | Dedicated Cloudinary folder for original PDFs |
+| `CLOUDINARY_MAX_UPLOAD_MB` | `10` | Max PDF size for Cloudinary (Free plan raw-file cap) |
+| `CLOUDINARY_DOWNLOAD_URL_TTL_SECONDS` | `120` | Lifetime of the signed server-side reprocessing download URL |
 | `FIRECRAWL_API_KEY` | *(empty)* | Firecrawl API key for website crawls. Empty ⇒ website ingestion disabled |
 | `FIRECRAWL_MAX_PAGES` | `100` | Maximum pages per website crawl (1–10000) |
 
@@ -411,8 +418,75 @@ npm run build      # client → client/dist, server → server/dist
 NODE_ENV=production JWT_SECRET="$(openssl rand -hex 32)" npm start
 ```
 
-The client build emits static files to `client/dist`. Serve them from any static host; forward `/api` to the Node
-process (or set `VITE_API_URL` at build time for a separate API origin).
+The client build emits static files to `client/dist`. For self-hosting, serve them from any static host and forward
+`/api` to the Node process.
+
+## Deploy to Vercel (single project)
+
+One GitHub repository produces one Vercel project with one URL:
+
+```
+Single Vercel Project
+  ├── client/dist (Vite SPA, static)   →  / , /chat , /login , /admin/*
+  └── api/index.ts (Express function)  →  /api/*  (rewrites forward the original path)
+```
+
+`vercel.json` builds the client into `client/dist`, rewrites `/api/:path*` to the single Express function
+`api/index.ts` (preserving the original `/api/...` path), and rewrites all other non-file paths to `/index.html`
+so direct navigation and page refresh work. The client uses the relative `/api` base URL, so frontend and backend
+are same-origin — no CORS setup and no second deployment.
+
+### Steps
+
+1. Push this repository to GitHub (verify no `.env` files or secrets are committed).
+2. In Vercel, **Add New → Project** and import that repository. Keep Root Directory as the repository root;
+   `vercel.json` supplies the build command (`npm run build:client`), output directory (`client/dist`), and install
+   command (`npm install`).
+3. Create a Cloudinary account (Free plan works) and enable **Settings → Security → Allow delivery of PDF and ZIP
+   files** — Free accounts block PDF delivery by default, which would otherwise block reprocessing downloads.
+4. Add the environment variables below under **Project Settings → Environment Variables** (Production, and Preview
+   if you want previews to work). Never add a `VITE_` prefix to Cloudinary variables.
+5. Click **Deploy**. One deployment serves the whole app at the Vercel URL.
+6. Run `npm run atlas:index` once locally against the same `MONGODB_URI` / `MONGODB_DB_NAME` if the Atlas Vector
+   Search index does not exist yet.
+7. Verify: sign in as admin, upload a PDF, then open the document and run **Reindex → Reprocess**; it fetches the
+   original from Cloudinary and rebuilds the chunks on any serverless instance.
+
+### Required Vercel environment variables (all server-side, none `VITE_*`)
+
+| Variable | Value / notes |
+|---|---|
+| `MONGODB_URI` | MongoDB Atlas connection string (network access `0.0.0.0/0` for Vercel) |
+| `MONGODB_DB_NAME` | Atlas database name (must match the indexed database) |
+| `VECTOR_INDEX_NAME` | Atlas Vector Search index name on `chunks.embedding` |
+| `JWT_SECRET` | Long random secret (≥ 16 chars) for admin sessions |
+| `ADMIN_EMAIL` | Admin sign-in email |
+| `ADMIN_PASSWORD` | Strong admin password |
+| `BOOTSTRAP_ADMIN` | `true` — admin account is provisioned lazily on first function invocation |
+| `LLM_PROVIDER` | `groq`, `mistral`, `openrouter`, `openai`, or `gemini` (`mock` only for offline testing) |
+| `LLM_API_KEY` | Provider API key (or the provider-specific `GROQ_API_KEY` etc.) |
+| `LLM_MODEL` | Model id, e.g. `openai/gpt-oss-120b` |
+| `FIRECRAWL_API_KEY` | Optional; enables website crawling |
+| `MAX_UPLOAD_MB` | `4` — Vercel Functions accept request bodies up to 4.5 MB by default |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name — **required** for PDF uploads on Vercel |
+| `CLOUDINARY_API_KEY` | Cloudinary API key — **required** for PDF uploads on Vercel |
+| `CLOUDINARY_API_SECRET` | Cloudinary API secret — **required** for PDF uploads on Vercel |
+| `CLOUDINARY_FOLDER` | Optional; defaults to `sourceiq/documents` |
+| `CLOUDINARY_MAX_UPLOAD_MB` | Optional; defaults to `10` (Free plan max raw file size) |
+| `EMBEDDING_CACHE_DIR` | Leave unset: defaults to `/tmp/sourceiq-models` on Vercel (writable) |
+| `UPLOAD_DIR` | Leave unset: only used for legacy local documents and local development |
+| `CORS_ORIGINS` | Optional: Vercel deployment origins are auto-allowed; same-origin needs none |
+
+Original PDFs are stored server-side in Cloudinary as `raw` / `authenticated` assets under `sourceiq/documents/`.
+They are never exposed on a public CDN URL: reprocessing generates a short-lived signed download URL and fetches
+the bytes inside the Express function, so **Reindex → Reprocess works reliably across Vercel serverless instances**.
+Deleting a document destroys the matching Cloudinary asset. Locally, leaving the three `CLOUDINARY_*` credentials
+unset keeps the zero-config `server/uploads` fallback and existing documents continue to work.
+
+The local BAAI/bge-small-en-v1.5 ONNX weights (~133 MB) are downloaded on the first embedding request into `/tmp`
+(reused by warm function instances), so the first cold request that embeds text needs outbound access to
+`huggingface.co` and extra time. `excludeFiles` in `vercel.json` trims unused ONNX Runtime platform binaries to keep
+the function bundle under Vercel's 250 MB limit.
 
 ---
 
@@ -501,6 +575,7 @@ SourceIQ/
         │   ├── embeddings.ts    BGE loader, CLS pooling, normalisation
         │   ├── chunker.ts       recursive character chunking
         │   ├── pdf.ts           text extraction with page boundaries
+        │   ├── pdfStorage.ts    Cloudinary / local original-PDF storage
         │   ├── ingest.ts        the ingestion pipeline
         │   ├── rag.ts           retrieval → prompt → citations
         │   └── llm/             groq/mistral/openrouter/openai/gemini/mock

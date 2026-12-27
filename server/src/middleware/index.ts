@@ -1,9 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError, type ZodType } from 'zod';
+import { env, isServerless } from '../config/env.js';
 import { getContext, type AppContext } from '../context.js';
 import { unauthorized, AppError } from '../utils/errors.js';
 import { bearerToken, verifyToken } from '../services/auth.js';
-import { getOrCreatePublicWorkspaceUser } from '../services/accounts.js';
+import { ensureAdminUser, getOrCreatePublicWorkspaceUser } from '../services/accounts.js';
 import type { UserRecord } from '../types/domain.js';
 
 declare global {
@@ -14,6 +15,34 @@ declare global {
       user?: UserRecord;
     }
   }
+}
+
+/**
+ * One-time serverless initialisation.
+ *
+ * A Vercel Function has no long-lived boot script: Mongoose may need to connect
+ * on the first invocation (or reconnect a warm instance), and the single admin
+ * account must be provisioned lazily rather than at `server/src/index.ts` boot.
+ * The promise is memoised per instance so concurrent requests share one init.
+ */
+let adminReady: Promise<void> | null = null;
+
+export function ensureServerlessReady(ctx: AppContext): Promise<void> {
+  if (!isServerless) return Promise.resolve();
+  const connect = ctx.store.isConnected() ? Promise.resolve() : ctx.store.init();
+  return connect.then(() => {
+    if (!env.BOOTSTRAP_ADMIN) return;
+    if (!adminReady) {
+      adminReady = ensureAdminUser(ctx.store).then(
+        () => undefined,
+        (err) => {
+          adminReady = null;
+          throw err;
+        },
+      );
+    }
+    return adminReady;
+  });
 }
 
 /** Attach the container to every request. */
