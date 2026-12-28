@@ -37,7 +37,9 @@ export function ensureServerlessReady(ctx: AppContext): Promise<void> {
         () => undefined,
         (err) => {
           adminReady = null;
-          throw err;
+          // A bootstrap failure must not prevent an existing admin from signing
+          // in; log it and let the next invocation retry.
+          console.error('[config] admin bootstrap failed:', err);
         },
       );
     }

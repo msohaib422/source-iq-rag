@@ -31,6 +31,15 @@ export async function ensureAdminUser(store: Store): Promise<AdminStatus> {
     return { email, created: false, existingRole: existing.role };
   }
 
+  // The built-in default password is only unsafe when provisioning a *new*
+  // admin account. An existing admin with that password must still be able to
+  // sign in in production (ADMIN_PASSWORD is never used to verify passwords).
+  if (env.NODE_ENV === 'production' && env.ADMIN_PASSWORD === '12345678') {
+    throw new Error(
+      'ADMIN_PASSWORD is still the built-in default. Set a different admin password before creating the admin account.',
+    );
+  }
+
   const admin = await store.createUser({
     email,
     name: env.ADMIN_NAME,

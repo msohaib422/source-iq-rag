@@ -1,9 +1,17 @@
 /** Password hashing and JWT issuing/verification. */
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
+import { env, isProd } from '../config/env.js';
+import { serviceUnavailable } from '../utils/errors.js';
 
 const SALT_ROUNDS = 12;
+
+/** Never issue or accept tokens signed with the well-known development placeholder. */
+function assertJwtSecretConfigured(): void {
+  if (isProd && env.JWT_SECRET.startsWith('sourceiq-dev-only')) {
+    throw serviceUnavailable('Authentication is temporarily unavailable.');
+  }
+}
 
 export interface JwtPayload {
   sub: string;
@@ -20,10 +28,12 @@ export async function verifyPassword(plain: string, hash: string): Promise<boole
 }
 
 export function signToken(payload: JwtPayload): string {
+  assertJwtSecretConfigured();
   return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN } as jwt.SignOptions);
 }
 
 export function verifyToken(token: string): JwtPayload {
+  assertJwtSecretConfigured();
   const decoded = jwt.verify(token, env.JWT_SECRET);
   if (typeof decoded === 'string' || !decoded.sub) {
     throw new Error('Malformed token payload.');

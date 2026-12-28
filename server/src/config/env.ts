@@ -218,19 +218,15 @@ function loadEnv(): Env {
     }
   }
 
+  // Production guards must not throw at module evaluation: on Vercel an
+  // uncaught import-time error aborts the whole serverless function before
+  // Express can answer, surfacing as FUNCTION_INVOCATION_FAILED on every route.
+  // Instead, log the actionable reason and let auth reject requests cleanly
+  // (services/auth.ts) or let bootstrap refuse to create a weak admin account
+  // (services/accounts.ts).
   if (env.NODE_ENV === 'production' && env.JWT_SECRET.startsWith('sourceiq-dev-only')) {
-    throw new Error(
-      'JWT_SECRET still holds the development placeholder. Set a strong secret before running in production.',
-    );
-  }
-
-  if (
-    env.NODE_ENV === 'production' &&
-    env.BOOTSTRAP_ADMIN &&
-    env.ADMIN_PASSWORD === '12345678'
-  ) {
-    throw new Error(
-      'ADMIN_PASSWORD is still the built-in default. Set a different admin password before running in production.',
+    console.error(
+      '[config] JWT_SECRET still holds the development placeholder. Set a strong secret before running in production.',
     );
   }
 
