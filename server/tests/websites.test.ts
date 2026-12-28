@@ -109,7 +109,7 @@ function advance(id: string) {
 // ---------------------------------------------------------------------------
 
 describe('POST /api/websites', () => {
-  it('starts a single-page crawl with markdown, main-content and no link discovery', async () => {
+  it('starts a single-page crawl with full-page markdown and no link discovery', async () => {
     h = await createHarness({ withUser: true });
     const id = await startCrawl('https://www.example.com/guide');
 
@@ -121,7 +121,12 @@ describe('POST /api/websites', () => {
       crawlEntireDomain: false,
       allowExternalLinks: false,
       allowSubdomains: false,
-      scrapeOptions: { formats: ['markdown'], onlyMainContent: true },
+      scrapeOptions: {
+        formats: ['markdown'],
+        onlyMainContent: false,
+        maxAge: 0,
+        waitFor: 1500,
+      },
     });
 
     const res = await request(h.app).get(`/api/documents/${id}`).expect(200);
@@ -418,6 +423,112 @@ describe('indexing a completed crawl', () => {
     expect(res.body.document.crawl.phase).toBe('failed');
     // The API key never reached the hostile origin.
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves full-page content (nav, headings, lists, tables, FAQs, footer) through chunking and storage', async () => {
+    h = await createHarness({ withUser: true });
+    const submitted = 'https://site.example/guide';
+    const id = await startCrawl(submitted);
+
+    const fullPageMarkdown = [
+      '# Product Guide',
+      '',
+      '- [Home](https://site.example/)',
+      '- [Pricing](https://site.example/pricing)',
+      '- [Contact](https://site.example/contact)',
+      '',
+      '## Overview',
+      '',
+      'This guide explains the complete setup process for new installations.',
+      '',
+      '### Requirements',
+      '',
+      '1. Node.js 20 or newer',
+      '2. A supported database',
+      '   - PostgreSQL 15',
+      '   - MongoDB 7',
+      '',
+      '### Installation Steps',
+      '',
+      'Download the distribution archive from the release portal and verify its checksum before unpacking it into a dedicated directory. ' +
+        'Create a service account with read access to the configuration folder and write access to the local log directory.',
+      '',
+      'Run the bootstrap command with the configuration file path and wait for the health check to report that the embedding model and ' +
+        'vector index are ready. Keep the previous release available until the new instance passes every smoke test.',
+      '',
+      '### Feature comparison',
+      '',
+      '| Plan | Storage | Support |',
+      '| --- | --- | --- |',
+      '| Starter | 5 GB | Email |',
+      '| Enterprise | Unlimited | 24/7 phone |',
+      '',
+      '## Frequently Asked Questions',
+      '',
+      '### Can I export my data?',
+      '',
+      'Yes. Every plan includes a full JSON export at any time.',
+      '',
+      '### Is single sign-on available?',
+      '',
+      'Single sign-on is available on the Enterprise plan.',
+      '',
+      'Footer: © 2026 Example Corp. Privacy Policy. Terms of Service.',
+    ].join('\n');
+
+    fc.getCrawlStatus.mockResolvedValue(
+      job({
+        status: 'completed',
+        completed: 1,
+        total: 1,
+        data: [page(submitted, 'Product Guide', fullPageMarkdown)],
+        next: null,
+      }),
+    );
+
+    const res = await advance(id).expect(200);
+    expect(res.body.document.status).toBe('ready');
+    expect(res.body.document.crawl.indexed).toBe(1);
+
+    const chunks = await h.store.listChunks(id, { limit: 500 });
+    expect(chunks.length).toBeGreaterThan(1);
+    // Only the submitted URL is indexed; linked pages are never crawled.
+    expect(new Set(chunks.map((c) => c.pageUrl))).toEqual(new Set([submitted]));
+
+    const storedText = chunks.map((c) => c.text).join(' ').replace(/\s+/g, ' ');
+    for (const needle of [
+      'Product Guide',
+      'Home',
+      'Pricing',
+      'Contact',
+      'Overview',
+      'complete setup process for new installations',
+      'Node.js 20 or newer',
+      'PostgreSQL 15',
+      'MongoDB 7',
+      'Feature comparison',
+      'Starter',
+      'Unlimited',
+      '24/7 phone',
+      'Frequently Asked Questions',
+      'Can I export my data?',
+      'Every plan includes a full JSON export at any time.',
+      'Is single sign-on available?',
+      'Single sign-on is available on the Enterprise plan.',
+      '© 2026 Example Corp. Privacy Policy. Terms of Service.',
+    ]) {
+      expect(storedText).toContain(needle);
+    }
+
+    // No arbitrary truncation: every line of the extracted page reaches storage.
+    // Whitespace is ignored so a chunk boundary falling inside a line cannot
+    // produce a false negative.
+    const compact = (s: string) => s.replace(/\s+/g, '');
+    const storedCompact = compact(storedText);
+    for (const line of fullPageMarkdown.split('\n')) {
+      if (!line.trim()) continue;
+      expect(storedCompact).toContain(compact(line));
+    }
   });
 
   it('marks a crawl that produced nothing as failed with an actionable reason', async () => {

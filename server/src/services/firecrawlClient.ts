@@ -6,8 +6,9 @@
  * API key directly:
  *
  *  - lazy client construction; the key is backend-only (env, never the client);
- *  - crawl start options: markdown + main-content extraction, limited to the
- *    single submitted page (no link, sitemap or domain discovery);
+ *  - crawl start options: full-page markdown extraction (not just the detected
+ *    main article), limited to the single submitted page (no link, sitemap or
+ *    domain discovery);
  *  - status polling with auto-pagination OFF, so every poll returns exactly one
  *    results page no matter how large the crawl grows;
  *  - manual, origin-validated fetching of the `next` cursor, so resumption
@@ -101,7 +102,19 @@ export async function startWebsiteCrawl(url: string): Promise<string> {
     crawlEntireDomain: false,
     allowExternalLinks: false,
     allowSubdomains: false,
-    scrapeOptions: { formats: ['markdown'], onlyMainContent: true },
+    scrapeOptions: {
+      formats: ['markdown'],
+      // Firecrawl's main-content filter (its default) deterministically strips
+      // headers, navs, footers, sidebars and anything outside the detected
+      // article container, silently losing FAQs, tables, lists and labels.
+      onlyMainContent: false,
+      // Bypass Firecrawl's cached scrape so fresh, JS-rendered page content is
+      // captured instead of a possibly stale cached main-content extract.
+      maxAge: 0,
+      // Extra settle time on top of Firecrawl's smart wait for React/Vue apps
+      // that render content after the initial HTML response.
+      waitFor: 1500,
+    },
   };
   const res: CrawlResponse = await getClient().startCrawl(url, options);
   return res.id;
